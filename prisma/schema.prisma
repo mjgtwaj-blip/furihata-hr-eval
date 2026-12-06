@@ -309,6 +309,10 @@ model Evaluation {
   finalizedByUserId String?
   finalizedAt       DateTime?
 
+  // 過去データの取り込み(多面評価者が誰かは分からないので点数だけ持つ)
+  importedRaterScores Int[]   @default([])
+  importedFrom        String? // 取り込んだファイル名
+
   items       EvaluationItem[]
   latterItems LatterItem[]
   raterScores MultiRaterScore[]

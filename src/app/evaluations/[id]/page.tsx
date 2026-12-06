@@ -82,7 +82,10 @@ export default async function EvaluationPage({ params, searchParams }: { params:
         </dl>
         {!raterOnly && (
           <p style={{ marginBottom: 0 }}>
-            {(seeOthers || ev.status === "FINALIZED") && <a className="btn secondary" href={`/evaluations/${ev.id}/export`}>Excelで出力(現行様式)</a>}{" "}
+            {(seeOthers || ev.status === "FINALIZED") && <>
+                <a className="btn secondary" href={`/evaluations/${ev.id}/export`}>Excelで出力(現行様式)</a>{" "}
+                <a className="btn secondary" href={`/evaluations/${ev.id}/export?format=pdf`}>PDFで出力</a>
+              </>}{" "}
             {a.canSeePay && <Link className="btn secondary" href={`/evaluations/${ev.id}/pay`}>昇降給の決定</Link>}
           </p>
         )}

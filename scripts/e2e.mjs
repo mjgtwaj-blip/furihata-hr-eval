@@ -173,6 +173,59 @@ const sheetUrl = globalThis.sheetUrl;
   check(!(await page.content()).match(/"oldSalary":\s*"?\d/), "変更履歴に金額が残らない");
   const tpl = await page.request.get(BASE + "/employees/import/template");
   check(tpl.status() === 200, "取り込みひな形をダウンロードできる");
+
+  // PDF 出力
+  const pdf = await page.request.get(sheetUrl + "/export?format=pdf");
+  const pdfBody = await pdf.body();
+  check(pdf.status() === 200 && pdfBody.subarray(0, 4).toString() === "%PDF", "人事はPDFを出力できる");
+  fs.writeFileSync(OUT + "/export.pdf", pdfBody);
+
+  // 過去の評価シートの取り込み(改定案 = 今出力したExcel、旧様式 = テンプレートに記入したもの)
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile("templates/evaluation_sheet_old.xlsx");
+  const ws = wb.getWorksheet("人事評価");
+  ws.getCell("F3").value = "高橋 次郎";
+  for (let r = 11; r <= 17; r++) { ws.getCell(`C${r}`).value = `項目${r - 10}`; ws.getCell(`V${r}`).value = 7; ws.getCell(`X${r}`).value = 8; }
+  ws.getCell("B22").value = "報告を早めに";
+  ws.getCell("I22").value = "後輩の指導が丁寧";
+  ws.getCell("X22").value = 15;
+  ws.getCell("S28").value = "Ａ+";
+  await wb.xlsx.writeFile(OUT + "/old_sheet.xlsx");
+  const files = [OUT + "/export.xlsx", OUT + "/old_sheet.xlsx"];
+  await page.goto(BASE + "/periods/import");
+  await page.fill("input[name=fiscalYear]", "2023");
+  await page.setInputFiles("input[name=files]", files);
+  await page.click("button:has-text('確認する')");
+  await page.waitForSelector("text=ファイルを読み込みました");
+  check((await page.locator("main").innerText()).includes("登録できるもの2件"), "過去シート2件(改定案・旧様式)を確認できる");
+  await page.setInputFiles("input[name=files]", files);
+  await page.click("button:has-text('登録する')");
+  await page.waitForSelector("text=登録しました");
+  const imp = await page.locator("main").innerText();
+  log("import:", imp.slice(0, 300).replace(/\n/g, " "));
+  check(imp.includes("登録しました: 2件"), "過去シートを登録できる");
+  check(await page.inputValue("input[name=fiscalYear]") === "2023", "登録後も年度の入力が残る");
+  await page.screenshot({ path: OUT + "/07_past_import.png", fullPage: true });
+  await page.click("text=取り込んだ期間を開く");
+  await page.waitForLoadState("networkidle");
+  check((await page.locator("main").innerText()).includes("令和5年度上半期"), "指定した年度(令和5年度上期)に登録される");
+  const oldLink = page.locator("tr", { hasText: "高橋 次郎" }).locator("a").first();
+  await Promise.all([page.waitForURL(/\/evaluations\//), oldLink.click()]);
+  const oldExp = await page.request.get(page.url() + "/export");
+  check(oldExp.status() === 200, "旧様式のシートもExcelで出力できる");
+  fs.writeFileSync(OUT + "/old_export.xlsx", await oldExp.body());
+
+  // グラフ
+  await page.goto(BASE + "/reports");
+  const rep = await page.locator("main").innerText();
+  check(rep.includes("評価ランクの分布") && rep.includes("全社の平均点の推移"), "グラフ画面が出る");
+  await page.screenshot({ path: OUT + "/08_reports.png", fullPage: true });
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "加藤 誠" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  check((await page.locator("main").innerText()).includes("合計点(最終)の推移"), "社員ごとの点数の推移が出る");
+  await page.locator("figure.chart").last().screenshot({ path: OUT + "/09_employee_trend.png" });
   await ctx.close();
 }
 await browser.close();

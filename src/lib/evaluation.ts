@@ -104,7 +104,7 @@ export type Totals = {
 const STAGES: Stage[] = ["self", "first", "second", "final"];
 
 export function computeTotals(ev: Evaluation & { items: EvaluationItem[]; raterScores: MultiRaterScore[] }, set: ItemSet): Totals {
-  const raterScores = perRaterAverages(ev.raterScores);
+  const raterScores = ev.raterScores.length ? perRaterAverages(ev.raterScores) : (ev.importedRaterScores ?? []);
   const comp = {} as Record<Stage, number>;
   const latter = {} as Record<Stage, number>;
   const total = {} as Record<Stage, number>;

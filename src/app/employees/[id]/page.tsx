@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LineChart } from "@/components/Charts";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
@@ -40,6 +41,10 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const currentSalaryRow = e.salaries.find((x) => toISODate(x.effectiveFrom) <= asOf);
   const currentSalary = currentSalaryRow ? Number(decrypt(currentSalaryRow.amount)) : null;
   const addDep = addDependent.bind(null, e.id);
+  const trend = [...e.evaluations]
+    .filter((ev) => ev.status === "FINALIZED")
+    .reverse()
+    .map((ev) => ({ label: `${fiscalYearLabel(ev.period.fiscalYear)}${halfLabel(ev.period.half)}`, value: ev.totalScore, note: ev.finalRank ?? ev.autoRank ?? undefined }));
 
   return (
     <>
@@ -172,6 +177,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             ))}
           </tbody>
         </table>
+        {trend.length > 0 && <LineChart title="合計点(最終)の推移(確定分)" data={trend} max={100} unit="点" />}
       </div>
     </>
   );

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
-import { suggestFromTable, stepForAmount, placementGuide } from "@/lib/payTable";
+import { suggestFromTable, stepForAmount } from "@/lib/payTable";
 
-// 全社表 1等級(月給): 260,000円 + 250円/号
+// 試験用の表 1等級(月給): 260,000円 + 250円/号
 const g1 = { label: "1等級", payUnit: "月", steps: Array.from({ length: 21 }, (_, i) => 260000 + 250 * i) };
 // 年俸 9等級: 4,440,000円 + 10,000円/号
 const g9 = { label: "9等級", payUnit: "年", steps: Array.from({ length: 21 }, (_, i) => 4440000 + 10000 * i) };
@@ -32,10 +32,5 @@ describe("給料表による昇降給", () => {
   it("給与額から号数を探す", () => {
     expect(stepForAmount(g1, 262500)).toBe(10);
     expect(stepForAmount(g1, 262600)).toBeNull();
-  });
-  it("初任格付けの目安", () => {
-    expect(placementGuide(24, 0)).toEqual({ byAge: 1, byDependents: null });
-    expect(placementGuide(31, 2)).toEqual({ byAge: 3, byDependents: 2 });
-    expect(placementGuide(45, 7)).toEqual({ byAge: 5, byDependents: 5 });
   });
 });

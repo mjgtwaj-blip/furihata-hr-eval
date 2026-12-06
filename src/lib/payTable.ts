@@ -46,9 +46,3 @@ export function stepForAmount(grade: GradeLike, amount: number): number | null {
   return i >= 0 ? i : null;
 }
 
-/** 全社表の「初任格付けの目安」: 年齢帯と扶養人数それぞれから1〜5等級の目安を出す(仮置き)。 */
-export function placementGuide(age: number, dependents: number): { byAge: number; byDependents: number | null } {
-  const byAge = age <= 25 ? 1 : age <= 29 ? 2 : age <= 34 ? 3 : age <= 39 ? 4 : 5;
-  const byDependents = dependents <= 0 ? null : Math.min(5, dependents);
-  return { byAge, byDependents };
-}

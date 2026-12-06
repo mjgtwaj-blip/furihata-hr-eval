@@ -7,7 +7,6 @@ import { toISODate, toWareki, todayISO, formatYearsMonths, fiscalYearLabel, half
 import { computeAuto, dependentAlerts } from "@/lib/employeeAuto";
 import { getAutoRules } from "@/lib/settings";
 import { formatYen } from "@/lib/calc";
-import { placementGuide } from "@/lib/payTable";
 import { STATUS_LABEL } from "@/lib/evaluation";
 import { EmployeeForm } from "../EmployeeForm";
 import { addDependent, removeDependent } from "../actions";
@@ -38,7 +37,6 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const auto = computeAuto(input, asOf, rules);
   const alerts = dependentAlerts(input.dependents, asOf, { ...rules, alertDaysBefore: 365 });
   const readOnly = !u.isHR;
-  const guide = placementGuide(auto.age, auto.dependents.count);
   const currentSalaryRow = e.salaries.find((x) => toISODate(x.effectiveFrom) <= asOf);
   const currentSalary = currentSalaryRow ? Number(decrypt(currentSalaryRow.amount)) : null;
   const addDep = addDependent.bind(null, e.id);
@@ -76,11 +74,6 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             ) : (
               "未設定"
             )}
-          </dd>
-          <dt>初任格付けの目安</dt>
-          <dd>
-            年齢から{guide.byAge}等級{guide.byDependents ? `・扶養人数から${guide.byDependents}等級` : ""}
-            <span className="muted">(全社表の年齢帯・扶養人数の欄より。仮の解釈です)</span>
           </dd>
         </dl>
       </div>

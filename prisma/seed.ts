@@ -51,7 +51,7 @@ async function main() {
 
   // マスタ
   const depts = await Promise.all(
-    ["本社", "土木部", "建設部", "営業部", "総務部"].map((name, order) => prisma.department.create({ data: { name, order } })),
+    ["本社", "土木部", "建設部", "情報化施工部", "営業部", "総務部"].map((name, order) => prisma.department.create({ data: { name, order } })),
   );
   const dept = (n: string) => depts.find((d) => d.name === n)!;
   const jobs = await Promise.all(
@@ -136,15 +136,15 @@ async function main() {
   }
 
   // 社員(架空)。給与は給料表の等級・号数どおりのダミー
-  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table: string; gl: string; step: number; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
+  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table?: string; gl?: string; step?: number; salary?: number; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
   const people: P[] = [
-    { code: "0001", name: "山田 太郎", birth: "1962-05-10", hire: "1988-04-01", dept: "本社", job: "経営", table: "全社", gl: "22等級", step: 10, ps: "ANNUAL", roles: ["EMPLOYEE", "EXEC"] },
+    { code: "0001", name: "山田 太郎", birth: "1962-05-10", hire: "1988-04-01", dept: "本社", job: "経営", salary: 9000000, ps: "ANNUAL", roles: ["EMPLOYEE", "EXEC"] },
     { code: "0002", name: "佐藤 花子", birth: "1978-11-22", hire: "2005-04-01", dept: "総務部", job: "事務", table: "事務", gl: "18等級", step: 12, ps: "MONTHLY", roles: ["EMPLOYEE", "HR"], deps: [["長女", "2010-12-20"], ["長男", "2014-03-03"]] },
     { code: "0003", name: "鈴木 一郎", birth: "1970-02-14", hire: "1995-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "15等級", step: 6, ps: "ANNUAL", deps: [["配偶者", "1972-06-01"], ["長男", "2003-08-15"]] },
     { code: "0004", name: "高橋 次郎", birth: "1975-07-01", hire: "2000-04-01", dept: "建設部", job: "建設", table: "施工班", gl: "10等級", step: 15, ps: "MONTHLY", deps: [["配偶者", "1977-01-10"]] },
     { code: "0005", name: "田中 三郎", birth: "1980-09-30", hire: "2003-04-01", dept: "営業部", job: "営業", table: "営業", gl: "9等級", step: 8, ps: "ANNUAL", deps: [["配偶者", "1982-02-02"], ["次男", "2007-01-05"]] },
     { code: "0006", name: "伊藤 美咲", birth: "1990-04-12", hire: "2013-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "6等級", step: 10, ps: "MONTHLY" },
-    { code: "0007", name: "渡辺 健", birth: "1988-12-03", hire: "2011-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "7等級", step: 12, ps: "MONTHLY", deps: [["配偶者", "1990-03-03"], ["長女", "2019-05-05"]] },
+    { code: "0007", name: "渡辺 健", birth: "1988-12-03", hire: "2011-04-01", dept: "情報化施工部", job: "土木", table: "情報化施工部", gl: "7等級", step: 12, ps: "MONTHLY", deps: [["配偶者", "1990-03-03"], ["長女", "2019-05-05"]] },
     { code: "0008", name: "中村 翔", birth: "1995-06-18", hire: "2018-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "3等級", step: 6, ps: "MONTHLY" },
     { code: "0009", name: "小林 大輔", birth: "1985-01-25", hire: "2009-10-01", dept: "建設部", job: "建設", table: "施工班", gl: "8等級", step: 19, ps: "MONTHLY", deps: [["長男", "2008-12-28"]] },
     { code: "0010", name: "加藤 誠", birth: "1998-08-08", hire: "2021-04-01", dept: "建設部", job: "建設", table: "施工班", gl: "2等級", step: 5, ps: "MONTHLY" },
@@ -155,6 +155,7 @@ async function main() {
     { code: "0015", name: "井上 拓海", birth: "2003-04-01", hire: "2026-10-01", dept: "土木部", job: "土木", table: "施工班", gl: "準2等級", step: 0, ps: "MONTHLY" },
   ];
   const sg = (p: P) => {
+    if (!p.table) return null;
     const g = sgrade[`${p.table}/${p.gl}`];
     if (!g) throw new Error(`給料表に ${p.table}/${p.gl} がありません`);
     return g;
@@ -171,9 +172,9 @@ async function main() {
         rehireDate: p.rehire ? new Date(p.rehire) : null,
         departmentId: dept(p.dept).id,
         jobTypeId: job(p.job).id,
-        salaryGradeId: sg(p).id,
+        salaryGradeId: sg(p)?.id ?? null,
         paySystemId: ps[p.ps].id,
-        currentStep: p.step,
+        currentStep: p.step ?? null,
         dependents: {
           create: (p.deps ?? []).map(([relation, birth]) => ({
             relation,
@@ -183,7 +184,7 @@ async function main() {
             familyAllowance: relation !== "配偶者",
           })),
         },
-        salaries: { create: { effectiveFrom: new Date("2026-04-01"), amount: encrypt(String(sg(p).steps[p.step])), step: p.step } },
+        salaries: { create: { effectiveFrom: new Date("2026-04-01"), amount: encrypt(String(sg(p)?.steps[p.step!] ?? p.salary)), step: p.step ?? null } },
       },
     });
     emp[p.code] = e.id;
@@ -202,6 +203,7 @@ async function main() {
   const boss: Record<string, [string, string]> = {
     "土木部": ["0003", "0001"],
     "建設部": ["0004", "0001"],
+    "情報化施工部": ["0003", "0001"],
     "営業部": ["0005", "0001"],
     "総務部": ["0002", "0001"],
   };
@@ -249,6 +251,7 @@ async function main() {
     const set = sets.find((s) => s.id === ev.itemSetId)!;
     const pool = set.categories.filter((c) => c.code !== "H" || ev.employeeId === emp["0003"]).flatMap((c) => c.items.map((it) => ({ it, c })));
     let status: EvalStatus = ev.periodId === p1.id ? "FINALIZED" : targetStatus[k++ % targetStatus.length];
+    if (ev.periodId === p2.id && ev.employeeId === emp["0010"]) status = "NOT_STARTED"; // 動作確認の手順で使う人は未着手から
     if (status === "FIRST_DONE" && !ev.secondEvaluatorId) status = "SECOND_DONE"; // 2次評価者がいない人
     const lvl = STATUS_INDEX(status);
     const base = between(5, 8);

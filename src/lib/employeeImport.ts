@@ -97,7 +97,7 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
     if (salaryTable) {
       const t = tables.find((x) => x.scope === salaryTable || x.name === salaryTable);
       const g = t?.grades.find((x) => x.label === grade || x.label === `${grade}等級`);
-      if (!t) errors.push(`給料表「${salaryTable}」がありません(全社・事務・広報・施工班・営業・情報化施工部)`);
+      if (!t) errors.push(`給料表「${salaryTable}」がありません(事務・広報・施工班・営業・情報化施工部)`);
       else if (!g) errors.push(`給料表「${salaryTable}」に等級「${grade}」がありません`);
       else salaryGradeId = g.id;
     } else if (!grades.some((d) => d.name === grade || d.code === grade)) errors.push(`等級「${grade}」がマスタにありません(給料表の列を入れると給料表の等級で照合します)`);
@@ -179,7 +179,7 @@ export async function buildImportTemplate() {
     ["列", "書き方"],
     ["日付", "2026/04/01 または 令和8年4月1日"],
     ["所属・職種・制度区分", "アプリのマスタと同じ名前で書いてください"],
-    ["給料表・等級・号数", "給料表は 全社/事務/広報/施工班/営業/情報化施工部 のどれか。等級は「準1等級」「9等級」など表の見出しどおり。号数は0〜20"],
+    ["給料表・等級・号数", "給料表は 事務/広報/施工班/営業/情報化施工部 のどれか。等級は「準1等級」「9等級」など表の見出しどおり。号数は0〜20"],
     ["扶養家族", "続柄:生年月日 を ; で区切る(例 長男:2010/04/01; 配偶者:1985/01/01)"],
     ["自動項目", "年齢・在籍年数・扶養人数・評価対象かどうかはアプリが計算します。書かなくて構いません"],
   ].forEach((r) => note.addRow(r));

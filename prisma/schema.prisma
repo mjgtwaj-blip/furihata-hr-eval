@@ -106,6 +106,7 @@ model Employee {
   rehireDate  DateTime?  @db.Date
   retireDate  DateTime?  @db.Date
   onLeave     Boolean    @default(false) // 休職中
+  noLicense   Boolean    @default(false) // 免許未取得(給料表に減額の定めがあれば号数の額から差し引く)
   departmentId String
   department  Department @relation(fields: [departmentId], references: [id])
   jobTypeId   String
@@ -170,6 +171,7 @@ model SalaryTable {
   scope         String // 全社 / 事務 / 広報 / 施工班 / 営業 / 情報化施工部
   effectiveFrom DateTime      @db.Date
   status        ItemSetStatus @default(ACTIVE)
+  noLicenseDeduction Int? // 免許未取得者の減額(円)。null = 減額なし
   note          String?
   sourceSheet   String? // 取り込み元のシート名
   grades        SalaryGrade[]

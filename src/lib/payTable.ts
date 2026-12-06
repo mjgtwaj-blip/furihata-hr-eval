@@ -40,6 +40,16 @@ export function suggestFromTable(grade: GradeLike, currentStep: number, change: 
   };
 }
 
+/** 免許未取得などで、表の各号の額から一律に差し引いた表にする。 */
+export function withDeduction<G extends GradeLike>(grade: G, deduction: number): G {
+  return deduction ? { ...grade, steps: grade.steps.map((s) => s - deduction) } : grade;
+}
+
+/** 社員に当てはまる減額(免許未取得で、その給料表に減額の定めがあるとき)。 */
+export function licenseDeduction(emp: { noLicense: boolean }, table: { noLicenseDeduction: number | null } | null | undefined): number {
+  return emp.noLicense && table?.noLicenseDeduction ? table.noLicenseDeduction : 0;
+}
+
 /** 給与額から、給料表のどの号数に当たるかを探す(見つからなければ null)。 */
 export function stepForAmount(grade: GradeLike, amount: number): number | null {
   const i = grade.steps.indexOf(amount);

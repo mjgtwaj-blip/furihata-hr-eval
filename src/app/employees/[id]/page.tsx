@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LineChart } from "@/components/Charts";
+import { licenseDeduction } from "@/lib/payTable";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
@@ -41,6 +42,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const currentSalaryRow = e.salaries.find((x) => toISODate(x.effectiveFrom) <= asOf);
   const currentSalary = currentSalaryRow ? Number(decrypt(currentSalaryRow.amount)) : null;
   const addDep = addDependent.bind(null, e.id);
+  const deduction = licenseDeduction(e, e.salaryGrade?.table);
   const trend = [...e.evaluations]
     .filter((ev) => ev.status === "FINALIZED")
     .reverse()
@@ -71,8 +73,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             {e.salaryGrade ? (
               <>
                 {e.salaryGrade.table.name} {e.salaryGrade.label} {e.currentStep ?? "-"}号
-                {e.currentStep != null && <> = {formatYen(e.salaryGrade.steps[e.currentStep])}/{e.salaryGrade.payUnit}</>}
-                {e.currentStep != null && currentSalary != null && currentSalary !== e.salaryGrade.steps[e.currentStep] && (
+                {e.currentStep != null && <> = {formatYen(e.salaryGrade.steps[e.currentStep] - deduction)}/{e.salaryGrade.payUnit}</>}
+                {deduction > 0 && <span className="muted">(免許未取得のため表の額から{formatYen(deduction)}減額)</span>}
+                {e.currentStep != null && currentSalary != null && currentSalary !== e.salaryGrade.steps[e.currentStep] - deduction && (
                   <span className="badge warn">現給与と一致しません</span>
                 )}
               </>

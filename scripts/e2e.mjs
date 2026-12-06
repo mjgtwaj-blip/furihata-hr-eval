@@ -226,6 +226,11 @@ const sheetUrl = globalThis.sheetUrl;
   await page.waitForLoadState("networkidle");
   check((await page.locator("main").innerText()).includes("合計点(最終)の推移"), "社員ごとの点数の推移が出る");
   await page.locator("figure.chart").last().screenshot({ path: OUT + "/09_employee_trend.png" });
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "井上 拓海" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  const lic = await page.locator("main").innerText();
+  check(lic.includes("免許未取得のため表の額から10,000円減額") && !lic.includes("現給与と一致しません"), "免許未取得の人は給料表の額から1万円減額して表示");
   await ctx.close();
 }
 await browser.close();

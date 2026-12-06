@@ -44,6 +44,7 @@ export async function saveEmployee(id: string | null, f: FormData) {
     rehireDate: dateOrNull(s(f, "rehireDate")),
     retireDate: dateOrNull(s(f, "retireDate")),
     onLeave: f.get("onLeave") === "on",
+    noLicense: f.get("noLicense") === "on",
     departmentId: s(f, "departmentId"),
     jobTypeId: s(f, "jobTypeId"),
     salaryGradeId: s(f, "salaryGradeId"),

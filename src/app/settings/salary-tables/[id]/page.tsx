@@ -18,6 +18,7 @@ export default async function SalaryTablePage({ params }: { params: Promise<{ id
       <p className="muted"><Link href="/settings/salary-tables">給料表</Link></p>
       <h1>{t.name}</h1>
       <p className="muted">対象: {t.scope} / 適用開始 {toWareki(t.effectiveFrom)}{t.sourceSheet ? ` / 取り込み元シート「${t.sourceSheet}」` : ""}{t.note ? ` / ${t.note}` : ""}</p>
+      {t.noLicenseDeduction ? <p className="note">免許を取得していない人は、該当する号数の額から {t.noLicenseDeduction.toLocaleString("ja-JP")}円 を差し引きます(社員情報の「免許未取得」に印がある人)。</p> : null}
       <p className="muted">単位: 月額の等級は円/月、年額の等級は円/年。1号上がるごとの増額は等級ごとに異なります。</p>
       <div className="table-wrap">
         <table>

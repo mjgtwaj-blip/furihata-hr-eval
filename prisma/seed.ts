@@ -121,13 +121,13 @@ async function main() {
 
   // 社員(架空)
   // 給料表(給与改定案から取り込んだ金額表)
-  type TableJson = { name: string; scope: string; effectiveFrom: string; status: "ACTIVE" | "RETIRED"; note: string | null; sheet: string; grades: { label: string; payUnit: string; steps: number[] }[] };
+  type TableJson = { name: string; scope: string; effectiveFrom: string; status: "ACTIVE" | "RETIRED"; note: string | null; noLicenseDeduction?: number | null; sheet: string; grades: { label: string; payUnit: string; steps: number[] }[] };
   const tableJson: TableJson[] = JSON.parse(readFileSync(path.join(__dirname, "salary-tables.json"), "utf8"));
   const sgrade: Record<string, { id: string; steps: number[] }> = {};
   for (const t of tableJson) {
     const created = await prisma.salaryTable.create({
       data: {
-        name: t.name, scope: t.scope, effectiveFrom: new Date(t.effectiveFrom), status: t.status, note: t.note, sourceSheet: t.sheet,
+        name: t.name, scope: t.scope, effectiveFrom: new Date(t.effectiveFrom), status: t.status, note: t.note, noLicenseDeduction: t.noLicenseDeduction ?? null, sourceSheet: t.sheet,
         grades: { create: t.grades.map((g, i) => ({ label: g.label, order: i, payUnit: g.payUnit, steps: g.steps })) },
       },
       include: { grades: true },
@@ -136,7 +136,7 @@ async function main() {
   }
 
   // 社員(架空)。給与は給料表の等級・号数どおりのダミー
-  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table?: string; gl?: string; step?: number; salary?: number; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
+  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table?: string; gl?: string; step?: number; salary?: number; noLicense?: boolean; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
   const people: P[] = [
     { code: "0001", name: "山田 太郎", birth: "1962-05-10", hire: "1988-04-01", dept: "本社", job: "経営", salary: 9000000, ps: "ANNUAL", roles: ["EMPLOYEE", "EXEC"] },
     { code: "0002", name: "佐藤 花子", birth: "1978-11-22", hire: "2005-04-01", dept: "総務部", job: "事務", table: "事務", gl: "18等級", step: 12, ps: "MONTHLY", roles: ["EMPLOYEE", "HR"], deps: [["長女", "2010-12-20"], ["長男", "2014-03-03"]] },
@@ -152,7 +152,7 @@ async function main() {
     { code: "0012", name: "山本 直樹", birth: "1999-03-21", hire: "2022-04-01", dept: "営業部", job: "営業", table: "営業", gl: "1等級", step: 2, ps: "ANNUAL" },
     { code: "0013", name: "松本 由美", birth: "1987-05-05", hire: "2012-04-01", rehire: "2024-04-01", dept: "総務部", job: "事務", table: "事務", gl: "6等級", step: 4, ps: "MONTHLY", deps: [["長男", "2016-07-07"]] },
     { code: "0014", name: "グエン ヴァン アン", birth: "2001-02-11", hire: "2024-07-01", dept: "建設部", job: "建設", table: "施工班", gl: "準1等級", step: 2, ps: "TRAINEE" },
-    { code: "0015", name: "井上 拓海", birth: "2003-04-01", hire: "2026-10-01", dept: "土木部", job: "土木", table: "施工班", gl: "準2等級", step: 0, ps: "MONTHLY" },
+    { code: "0015", name: "井上 拓海", birth: "2003-04-01", hire: "2026-10-01", dept: "土木部", job: "土木", table: "施工班", gl: "準2等級", step: 0, ps: "MONTHLY", noLicense: true },
   ];
   const sg = (p: P) => {
     if (!p.table) return null;
@@ -175,6 +175,7 @@ async function main() {
         salaryGradeId: sg(p)?.id ?? null,
         paySystemId: ps[p.ps].id,
         currentStep: p.step ?? null,
+        noLicense: p.noLicense ?? false,
         dependents: {
           create: (p.deps ?? []).map(([relation, birth]) => ({
             relation,
@@ -184,7 +185,7 @@ async function main() {
             familyAllowance: relation !== "配偶者",
           })),
         },
-        salaries: { create: { effectiveFrom: new Date("2026-04-01"), amount: encrypt(String(sg(p)?.steps[p.step!] ?? p.salary)), step: p.step ?? null } },
+        salaries: { create: { effectiveFrom: new Date("2026-04-01"), amount: encrypt(String(sg(p) ? sg(p)!.steps[p.step!] - (p.noLicense && p.table === "施工班" ? 10000 : 0) : p.salary)), step: p.step ?? null } },
       },
     });
     emp[p.code] = e.id;

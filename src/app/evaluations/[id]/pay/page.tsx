@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
 import { decNum, decrypt, encNum } from "@/lib/crypto";
 import { rankFor, suggestPay, formatStep, formatYen } from "@/lib/calc";
-import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction } from "@/lib/payTable";
+import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction, licenseBlocksAnnual } from "@/lib/payTable";
 import { getRankRules } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { STATUS_LABEL, type EvalHeader } from "@/lib/evaluation";
@@ -24,11 +24,14 @@ async function loadBasis(evaluationId: string) {
   const rank = ev.finalRank ?? ev.autoRank;
   const rule = rank ? rules.find((r) => r.rank === rank) ?? null : ev.totalScore != null ? rankFor(ev.totalScore, rules) : null;
   const current = base ? Number(decrypt(base.amount)) : null;
-  const deduction = licenseDeduction(ev.employee, ev.employee.salaryGrade?.table);
+  const g0 = ev.employee.salaryGrade;
+  const deduction = licenseDeduction(ev.employee, g0?.table, g0);
+  const nextGrade = g0 ? await prisma.salaryGrade.findFirst({ where: { tableId: g0.tableId, order: g0.order + 1 } }) : null;
+  const licenseWarning = licenseBlocksAnnual(ev.employee, g0, nextGrade);
   const sg = ev.employee.salaryGrade ? withDeduction(ev.employee.salaryGrade, deduction) : null;
   // 号数: 給与履歴の号数 → 給料表で金額が一致する号数 → 社員マスタの号数 の順に使う
   const baseStep = base?.step ?? (sg && current != null ? stepForAmount(sg, current) : null) ?? ev.employee.currentStep;
-  return { ev, rule, current, baseStep, sg, deduction };
+  return { ev, rule, current, baseStep, sg, deduction, licenseWarning };
 }
 
 async function decide(evaluationId: string, formData: FormData) {
@@ -88,7 +91,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   if (!u.canSeeSensitive) return <p className="error">給与情報は人事・経営のみ見られます。</p>;
   const b = await loadBasis(id);
   if (!b) notFound();
-  const { ev, rule, current, baseStep, sg, deduction } = b;
+  const { ev, rule, current, baseStep, sg, deduction, licenseWarning } = b;
   const h = ev.header as unknown as EvalHeader;
   const p = ev.payDecision;
   const yenPerStep = ev.employee.grade?.yenPerStep ?? null;
@@ -133,6 +136,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
         </dl>
       </div>
 
+      {licenseWarning && (licenseWarning.includes("設定されています") || table?.cappedTop) && <p className="error">{licenseWarning}</p>}
       {table?.cappedTop && <p className="note">20号を超えるため、20号で止めています。昇格(等級の変更)を検討してください。9等級以上は等級変更ごとに面談とレポートによる昇給試験があります。</p>}
       {table?.cappedBottom && <p className="note">0号を下回るため、0号で止めています。降格を検討する場合は等級を変更してください。</p>}
       {table?.mismatch && <p className="note">期間末日の給与({formatYen(current)})が給料表の{table.fromStep}号の額({formatYen(table.tableOld)})と一致しません。昇降給額は実際の給与との差で計算しています。</p>}

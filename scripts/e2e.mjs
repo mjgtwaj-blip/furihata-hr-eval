@@ -231,6 +231,13 @@ const sheetUrl = globalThis.sheetUrl;
   await page.waitForLoadState("networkidle");
   const lic = await page.locator("main").innerText();
   check(lic.includes("普通免許なしのため表の額から10,000円減額") && !lic.includes("現給与と一致しません"), "普通免許なしの人は給料表の額から1万円減額して表示");
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "鈴木 一郎" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  await page.check("input[name=noLicense]");
+  await Promise.all([page.waitForURL(/error=/), page.click("button:has-text('保存する')")]);
+  const blocked = await page.waitForSelector("text=普通免許がない人は年俸の等級", { timeout: 10000 }).then(() => true, () => false);
+  check(blocked, "普通免許なしの人を年俸の等級にはできない");
   await ctx.close();
 }
 await browser.close();

@@ -35,6 +35,10 @@ export async function saveEmployee(id: string | null, f: FormData) {
   const stepRaw = s(f, "currentStep");
   if (stepRaw && !(Number.isInteger(Number(stepRaw)) && Number(stepRaw) >= 0 && Number(stepRaw) <= 20)) errors.push("号数(0〜20)");
   if (errors.length) redirect(`/employees/${id ?? "new"}?error=${encodeURIComponent("未入力: " + errors.join("、"))}`);
+  if (f.get("noLicense") === "on") {
+    const g = await prisma.salaryGrade.findUnique({ where: { id: s(f, "salaryGradeId") } });
+    if (g?.payUnit === "年") redirect(`/employees/${id ?? "new"}?error=${encodeURIComponent(`普通免許がない人は年俸の等級(${g.label})にできません`)}`);
+  }
   const step = s(f, "currentStep");
   const data = {
     code: s(f, "code"),

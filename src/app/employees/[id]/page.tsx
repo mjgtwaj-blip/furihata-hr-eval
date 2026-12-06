@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { LineChart } from "@/components/Charts";
-import { licenseDeduction } from "@/lib/payTable";
+import { licenseDeduction, licenseBlocksAnnual } from "@/lib/payTable";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
@@ -42,7 +42,8 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const currentSalaryRow = e.salaries.find((x) => toISODate(x.effectiveFrom) <= asOf);
   const currentSalary = currentSalaryRow ? Number(decrypt(currentSalaryRow.amount)) : null;
   const addDep = addDependent.bind(null, e.id);
-  const deduction = licenseDeduction(e, e.salaryGrade?.table);
+  const deduction = licenseDeduction(e, e.salaryGrade?.table, e.salaryGrade);
+  const licenseWarning = licenseBlocksAnnual(e, e.salaryGrade);
   const trend = [...e.evaluations]
     .filter((ev) => ev.status === "FINALIZED")
     .reverse()
@@ -54,6 +55,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
       <h1>{e.name}({e.code})</h1>
       {sp.saved && <p className="ok">保存しました。</p>}
       {sp.error && <p className="error">{sp.error}</p>}
+      {licenseWarning && <p className="error">{licenseWarning}</p>}
 
       <div className="card">
         <h2 style={{ marginTop: 0 }}>自動項目({toWareki(asOf)} 時点)</h2>

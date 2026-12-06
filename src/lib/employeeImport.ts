@@ -109,13 +109,15 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
     const sal = str(get("現給与額")).replace(/[,円\s]/g, "");
     const salary = sal ? Number(sal) : null;
     if (sal && !Number.isFinite(salary)) errors.push("現給与額が数値ではありません");
+    const noLicense = /^(○|〇|はい|有|あり|1|true|未取得)$/i.test(str(get("普通免許なし") ?? get("免許未取得")));
+    if (noLicense && salaryGradeId && tables.some((t) => t.grades.some((g) => g.id === salaryGradeId && g.payUnit === "年"))) errors.push("普通免許がない人は年俸の等級にできません");
     rows.push({
       line, code, name: str(get("氏名")),
       birthDate: birthDate ?? "", hireDate: hireDate ?? "",
       rehireDate: rehireDate && rehireDate !== "invalid" ? rehireDate : null,
       retireDate: retireDate && retireDate !== "invalid" ? retireDate : null,
       department, jobType, grade, salaryTable, salaryGradeId, step, paySystem, salary,
-      noLicense: /^(○|〇|はい|有|あり|1|true|未取得)$/i.test(str(get("普通免許なし") ?? get("免許未取得"))),
+      noLicense,
       dependents: parseDependents(str(get("扶養家族")), errors),
       errors,
       exists: existing.some((e) => e.code === code),

@@ -45,9 +45,23 @@ export function withDeduction<G extends GradeLike>(grade: G, deduction: number):
   return deduction ? { ...grade, steps: grade.steps.map((s) => s - deduction) } : grade;
 }
 
-/** 社員に当てはまる減額(普通免許なしで、その給料表に減額の定めがあるとき)。 */
-export function licenseDeduction(emp: { noLicense: boolean }, table: { noLicenseDeduction: number | null } | null | undefined): number {
+/** 社員に当てはまる減額(普通免許なしで、その給料表に減額の定めがあり、月給の等級のとき)。
+ *  普通免許がなければ年俸にはならないため、年俸の等級には減額を当てない。 */
+export function licenseDeduction(
+  emp: { noLicense: boolean },
+  table: { noLicenseDeduction: number | null } | null | undefined,
+  grade?: { payUnit: string } | null,
+): number {
+  if (grade && grade.payUnit !== "月") return 0;
   return emp.noLicense && table?.noLicenseDeduction ? table.noLicenseDeduction : 0;
+}
+
+/** 普通免許なしの人は年俸の等級になれない。年俸の等級にいる/上がろうとしているときに警告文を返す。 */
+export function licenseBlocksAnnual(emp: { noLicense: boolean }, grade: { payUnit: string } | null | undefined, nextGrade?: { label: string; payUnit: string } | null): string | null {
+  if (!emp.noLicense) return null;
+  if (grade?.payUnit === "年") return "普通免許がない人は年俸になれません。年俸の等級が設定されています。等級か「普通免許なし」の印を確認してください。";
+  if (nextGrade?.payUnit === "年") return `普通免許がないため、年俸の等級(${nextGrade.label})には昇格できません。`;
+  return null;
 }
 
 /** 給与額から、給料表のどの号数に当たるかを探す(見つからなければ null)。 */

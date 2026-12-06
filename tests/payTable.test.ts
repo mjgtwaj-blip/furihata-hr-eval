@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction } from "@/lib/payTable";
+import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction, licenseBlocksAnnual } from "@/lib/payTable";
 
 // 試験用の表 1等級(月給): 260,000円 + 250円/号
 const g1 = { label: "1等級", payUnit: "月", steps: Array.from({ length: 21 }, (_, i) => 260000 + 250 * i) };
@@ -44,5 +44,15 @@ describe("給料表による昇降給", () => {
     expect(licenseDeduction({ noLicense: true }, { noLicenseDeduction: null })).toBe(0);
     expect(licenseDeduction({ noLicense: false }, { noLicenseDeduction: 10000 })).toBe(0);
     expect(withDeduction(g1, 0)).toBe(g1);
+  });
+  it("普通免許なしの減額は月給の等級だけ。年俸の等級には当てない", () => {
+    expect(licenseDeduction({ noLicense: true }, { noLicenseDeduction: 10000 }, g1)).toBe(10000);
+    expect(licenseDeduction({ noLicense: true }, { noLicenseDeduction: 10000 }, g9)).toBe(0);
+  });
+  it("普通免許なしの人は年俸の等級に上がれない警告", () => {
+    expect(licenseBlocksAnnual({ noLicense: true }, g1, g9)).toContain("昇格できません");
+    expect(licenseBlocksAnnual({ noLicense: true }, g9)).toContain("年俸になれません");
+    expect(licenseBlocksAnnual({ noLicense: true }, g1, g1)).toBeNull();
+    expect(licenseBlocksAnnual({ noLicense: false }, g1, g9)).toBeNull();
   });
 });

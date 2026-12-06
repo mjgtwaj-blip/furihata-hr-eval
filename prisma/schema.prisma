@@ -110,11 +110,13 @@ model Employee {
   department  Department @relation(fields: [departmentId], references: [id])
   jobTypeId   String
   jobType     JobType    @relation(fields: [jobTypeId], references: [id])
-  gradeId     String
-  grade       Grade      @relation(fields: [gradeId], references: [id])
+  gradeId     String? // 旧: 等級マスタ(給料表の等級が未設定の場合の表示用)
+  grade       Grade?     @relation(fields: [gradeId], references: [id])
+  salaryGradeId String? // 給料表の等級
+  salaryGrade   SalaryGrade? @relation(fields: [salaryGradeId], references: [id])
   paySystemId String
   paySystem   PaySystem  @relation(fields: [paySystemId], references: [id])
-  currentStep Int? // 現在の号棒
+  currentStep Int? // 現在の号数(0〜20)
 
   firstEvaluatorId  String?
   firstEvaluator    Employee?  @relation("FirstEvaluator", fields: [firstEvaluatorId], references: [id])
@@ -158,6 +160,33 @@ model Salary {
   step          Int?
   note          String?
   createdAt     DateTime @default(now())
+}
+
+// ---------- 給料表(等級 × 号数) ----------
+
+model SalaryTable {
+  id            String        @id @default(cuid())
+  name          String // 例: 施工班 給料表(R8.4)
+  scope         String // 全社 / 事務 / 広報 / 施工班 / 営業 / 情報化施工部
+  effectiveFrom DateTime      @db.Date
+  status        ItemSetStatus @default(ACTIVE)
+  note          String?
+  sourceSheet   String? // 取り込み元のシート名
+  grades        SalaryGrade[]
+  createdAt     DateTime      @default(now())
+}
+
+model SalaryGrade {
+  id        String      @id @default(cuid())
+  tableId   String
+  table     SalaryTable @relation(fields: [tableId], references: [id], onDelete: Cascade)
+  label     String // 例: 準1等級 / 9等級
+  order     Int
+  payUnit   String // 月 / 年
+  steps     Int[] // 0号〜20号の金額
+  employees Employee[]
+
+  @@unique([tableId, order])
 }
 
 // ---------- 評価制度の設定(版管理) ----------

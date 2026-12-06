@@ -21,6 +21,7 @@ async function saveRules(f: FormData) {
     alertAges: String(f.get("alertAges")).split(/[,、\s]+/).map(Number).filter((n) => n > 0),
     alertDaysBefore: Number(f.get("alertDaysBefore")),
     fiscalStartMonth: Number(f.get("fiscalStartMonth")),
+    familyAllowancePerDependent: Number(f.get("familyAllowancePerDependent") || 0),
   };
   await prisma.setting.upsert({ where: { key: "autoRules" }, create: { key: "autoRules", value: auto }, update: { value: auto } });
   const rules = await prisma.rankRule.findMany({ orderBy: { minScore: "asc" } });
@@ -72,8 +73,8 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
           </table>
         </div>
         <div className="card">
-          <h2 style={{ marginTop: 0 }}>1号棒あたりの金額(仮置き)</h2>
-          <p className="muted">号棒表(等級×号棒→金額)をいただくまでの仮の計算です。空欄にすると昇降給額は手入力になります。</p>
+          <h2 style={{ marginTop: 0 }}>1号棒あたりの金額(給料表の等級が未設定の社員のみ)</h2>
+          <p className="muted">昇降給は<a href="/settings/salary-tables">給料表</a>の号数で計算します。給料表の等級が設定されていない社員にだけ、この金額で提案します。空欄なら手入力です。</p>
           <table>
             <thead><tr><th>等級</th><th>1号棒あたり(円)</th></tr></thead>
             <tbody>
@@ -105,6 +106,7 @@ export default async function RulesPage({ searchParams }: { searchParams: Promis
             </div>
             <div><label>通知する家族の年齢(カンマ区切り)</label><input type="text" name="alertAges" defaultValue={auto.alertAges.join(",")} readOnly={ro} /></div>
             <div><label>何日前から通知するか</label><input type="number" name="alertDaysBefore" defaultValue={auto.alertDaysBefore} readOnly={ro} /></div>
+            <div><label>家族手当(対象1人あたり・円/月)</label><input type="number" name="familyAllowancePerDependent" defaultValue={auto.familyAllowancePerDependent} readOnly={ro} /></div>
             <div><label>上期の開始月(下期は6か月後)</label><input type="number" name="fiscalStartMonth" min={1} max={12} defaultValue={auto.fiscalStartMonth} readOnly={ro} /></div>
           </div>
         </div>

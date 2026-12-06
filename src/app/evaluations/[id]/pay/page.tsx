@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
 import { decNum, decrypt, encNum } from "@/lib/crypto";
 import { rankFor, suggestPay, formatStep, formatYen } from "@/lib/calc";
+import { suggestFromTable, stepForAmount } from "@/lib/payTable";
 import { getRankRules } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { STATUS_LABEL, type EvalHeader } from "@/lib/evaluation";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 async function loadBasis(evaluationId: string) {
   const ev = await prisma.evaluation.findUnique({
     where: { id: evaluationId },
-    include: { employee: { include: { grade: true, paySystem: true } }, payDecision: true, period: true },
+    include: { employee: { include: { grade: true, paySystem: true, salaryGrade: { include: { table: true } } } }, payDecision: true, period: true },
   });
   if (!ev) return null;
   // 評価期間末日時点の給与を「旧給与」とする(決定後に給与履歴へ登録しても提案が変わらないように)
@@ -23,7 +24,10 @@ async function loadBasis(evaluationId: string) {
   const rank = ev.finalRank ?? ev.autoRank;
   const rule = rank ? rules.find((r) => r.rank === rank) ?? null : ev.totalScore != null ? rankFor(ev.totalScore, rules) : null;
   const current = base ? Number(decrypt(base.amount)) : null;
-  return { ev, rule, current, baseStep: base?.step ?? ev.employee.currentStep };
+  const sg = ev.employee.salaryGrade;
+  // 号数: 給与履歴の号数 → 給料表で金額が一致する号数 → 社員マスタの号数 の順に使う
+  const baseStep = base?.step ?? (sg && current != null ? stepForAmount(sg, current) : null) ?? ev.employee.currentStep;
+  return { ev, rule, current, baseStep };
 }
 
 async function decide(evaluationId: string, formData: FormData) {
@@ -44,7 +48,9 @@ async function decide(evaluationId: string, formData: FormData) {
   const raise = num("raiseAmount");
   if (oldSalary == null || step == null || raise == null) redirect(`/evaluations/${evaluationId}/pay?error=1`);
   const reason = String(formData.get("reason") ?? "").trim() || null;
-  const suggested = b.rule?.stepChange ?? null;
+  const sgd = b.ev.employee.salaryGrade;
+  const tbl = sgd && b.rule && b.baseStep != null ? suggestFromTable(sgd, b.baseStep, b.rule.stepChange, b.current) : null;
+  const suggested = tbl?.appliedChange ?? b.rule?.stepChange ?? null;
   if (suggested != null && step !== suggested && !reason) redirect(`/evaluations/${evaluationId}/pay?error=2`);
   const newSalary = oldSalary + raise;
   const data = {
@@ -63,11 +69,11 @@ async function decide(evaluationId: string, formData: FormData) {
   if (formData.get("apply") === "on") {
     const start = new Date(b.ev.period.endDate);
     start.setUTCDate(start.getUTCDate() + 1);
-    const salaryData = { employeeId: b.ev.employeeId, effectiveFrom: start, amount: encNum(newSalary), step: (b.baseStep ?? 0) + step, note: "評価に基づく昇降給" };
+    const salaryData = { employeeId: b.ev.employeeId, effectiveFrom: start, amount: encNum(newSalary), step: Math.max(0, Math.min(20, (b.baseStep ?? 0) + step)), note: "評価に基づく昇降給" };
     const dup = await prisma.salary.findFirst({ where: { employeeId: b.ev.employeeId, effectiveFrom: start, note: salaryData.note } });
     if (dup) await prisma.salary.update({ where: { id: dup.id }, data: salaryData });
     else await prisma.salary.create({ data: salaryData });
-    await prisma.employee.update({ where: { id: b.ev.employeeId }, data: { currentStep: (b.baseStep ?? 0) + step } });
+    await prisma.employee.update({ where: { id: b.ev.employeeId }, data: { currentStep: Math.max(0, Math.min(20, (b.baseStep ?? 0) + step)) } });
     await audit(u, "Salary", b.ev.employeeId, "create", undefined, { effectiveFrom: start, amount: "***", stepChange: step });
   }
   revalidatePath(`/evaluations/${evaluationId}/pay`);
@@ -84,8 +90,11 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   const { ev, rule, current, baseStep } = b;
   const h = ev.header as unknown as EvalHeader;
   const p = ev.payDecision;
-  const yenPerStep = ev.employee.grade.yenPerStep;
-  const sug = rule && current != null ? suggestPay(current, rule.stepChange, yenPerStep) : null;
+  const sg = ev.employee.salaryGrade;
+  const yenPerStep = ev.employee.grade?.yenPerStep ?? null;
+  const table = sg && rule && baseStep != null ? suggestFromTable(sg, baseStep, rule.stepChange, current) : null;
+  const sug = table ? { raise: table.raise, newSalary: table.newSalary } : rule && current != null ? suggestPay(current, rule.stepChange, yenPerStep) : null;
+  const unit = sg?.payUnit ?? ev.employee.paySystem.payUnit;
   const action = decide.bind(null, id);
 
   return (
@@ -105,13 +114,27 @@ export default async function PayPage({ params, searchParams }: { params: Promis
           <dt>合計点(最終)</dt><dd>{ev.totalScore ?? "-"}点</dd>
           <dt>評価ランク</dt><dd>{ev.finalRank ?? ev.autoRank ?? "-"}</dd>
           <dt>号棒増減の提案</dt><dd>{rule ? formatStep(rule.stepChange) : "-"}(ランク表より)</dd>
-          <dt>期間末日の号棒</dt><dd>{baseStep ?? "-"}</dd>
-          <dt>期間末日の給与</dt><dd>{formatYen(current)}({ev.employee.paySystem.payUnit}額)</dd>
-          <dt>1号棒あたり</dt><dd>{yenPerStep ? formatYen(yenPerStep) : "未設定(昇降給額は手入力)"} <span className="muted">※号棒表が届くまでの仮置き</span></dd>
+          <dt>給料表</dt><dd>{sg ? `${sg.table.name} ${sg.label}(${sg.payUnit}額)` : "未設定"}</dd>
+          <dt>期間末日の号数</dt><dd>{baseStep != null ? `${baseStep}号` : "-"}</dd>
+          <dt>期間末日の給与</dt><dd>{formatYen(current)}({unit}額)</dd>
+          {table ? (
+            <>
+              <dt>給料表での移動</dt>
+              <dd>
+                {table.fromStep}号 {formatYen(table.tableOld)} → {table.toStep}号 {formatYen(table.tableNew)}
+                {table.appliedChange !== rule?.stepChange && `(号数の範囲内に収めて ${formatStep(table.appliedChange)})`}
+              </dd>
+            </>
+          ) : (
+            <><dt>1号棒あたり</dt><dd>{yenPerStep ? formatYen(yenPerStep) : "未設定(昇降給額は手入力)"} <span className="muted">※給料表の等級が未設定のため</span></dd></>
+          )}
           <dt>昇降給額の提案</dt><dd>{sug?.raise != null ? `${formatYen(sug.raise)} → 新給与 ${formatYen(sug.newSalary)}` : "-"}</dd>
         </dl>
       </div>
 
+      {table?.cappedTop && <p className="note">20号を超えるため、20号で止めています。昇格(等級の変更)を検討してください。9等級以上は等級変更ごとに面談とレポートによる昇給試験があります。</p>}
+      {table?.cappedBottom && <p className="note">0号を下回るため、0号で止めています。降格を検討する場合は等級を変更してください。</p>}
+      {table?.mismatch && <p className="note">期間末日の給与({formatYen(current)})が給料表の{table.fromStep}号の額({formatYen(table.tableOld)})と一致しません。昇降給額は実際の給与との差で計算しています。</p>}
       <form action={action} className="card">
         <h2 style={{ marginTop: 0 }}>決定(最終決定は人が行います)</h2>
         <div className="row">
@@ -121,7 +144,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
           </div>
           <div>
             <label>号棒増減(マイナスは -2 のように入力)</label>
-            <input type="number" name="decidedStepChange" defaultValue={p?.decidedStepChange ?? rule?.stepChange ?? ""} />
+            <input type="number" name="decidedStepChange" defaultValue={p?.decidedStepChange ?? table?.appliedChange ?? rule?.stepChange ?? ""} />
           </div>
           <div>
             <label>昇降給額(円)</label>

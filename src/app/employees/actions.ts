@@ -30,7 +30,10 @@ export async function saveEmployee(id: string | null, f: FormData) {
   if (!s(f, "name")) errors.push("氏名");
   if (!isDate(birth)) errors.push("生年月日");
   if (!isDate(hire)) errors.push("入社日");
-  for (const k of ["departmentId", "jobTypeId", "gradeId", "paySystemId"]) if (!s(f, k)) errors.push(k);
+  const labels: Record<string, string> = { departmentId: "所属", jobTypeId: "職種", salaryGradeId: "給料表の等級", paySystemId: "制度区分" };
+  for (const k of Object.keys(labels)) if (!s(f, k)) errors.push(labels[k]);
+  const stepRaw = s(f, "currentStep");
+  if (stepRaw && !(Number.isInteger(Number(stepRaw)) && Number(stepRaw) >= 0 && Number(stepRaw) <= 20)) errors.push("号数(0〜20)");
   if (errors.length) redirect(`/employees/${id ?? "new"}?error=${encodeURIComponent("未入力: " + errors.join("、"))}`);
   const step = s(f, "currentStep");
   const data = {
@@ -43,7 +46,7 @@ export async function saveEmployee(id: string | null, f: FormData) {
     onLeave: f.get("onLeave") === "on",
     departmentId: s(f, "departmentId"),
     jobTypeId: s(f, "jobTypeId"),
-    gradeId: s(f, "gradeId"),
+    salaryGradeId: s(f, "salaryGradeId"),
     paySystemId: s(f, "paySystemId"),
     currentStep: step ? Number(step) : null,
     firstEvaluatorId: s(f, "firstEvaluatorId") || null,

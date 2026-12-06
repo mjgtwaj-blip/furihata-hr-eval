@@ -9,6 +9,7 @@ export type AutoRules = {
   alertAges: number[]; // 家族がこの年齢に達する日を通知
   alertDaysBefore: number; // 何日前から通知するか
   fiscalStartMonth: number; // 上期の開始月(下期は6か月後)
+  familyAllowancePerDependent: number; // 家族手当(家族手当の対象1人あたり・円/月)
 };
 
 export const DEFAULT_AUTO_RULES: AutoRules = {
@@ -19,6 +20,7 @@ export const DEFAULT_AUTO_RULES: AutoRules = {
   alertAges: [16, 19, 23],
   alertDaysBefore: 30,
   fiscalStartMonth: 4,
+  familyAllowancePerDependent: 5000,
 };
 
 export type DependentInput = {
@@ -105,18 +107,22 @@ export type AutoFields = {
   dependents: DependentSummary;
   nextPeriod: { fiscalYear: number; half: "FIRST" | "SECOND"; start: string; end: string };
   eligibility: Eligibility;
+  familyAllowance: number; // 家族手当の見込み(円/月)
 };
 
 export function computeAuto(e: EmployeeInput, asOf: string, rules: AutoRules = DEFAULT_AUTO_RULES): AutoFields {
   const nextPeriod = periodFor(asOf, rules);
   const end = e.retireDate && e.retireDate < asOf ? e.retireDate : asOf;
-  return {
+  const out: AutoFields = {
     age: ageAt(e.birthDate, asOf),
     tenureMonths: monthsBetween(effectiveStart(e), end),
     dependents: dependentSummary(e.dependents, asOf, rules),
     nextPeriod,
     eligibility: evalEligibility(e, nextPeriod.end, rules),
+    familyAllowance: 0,
   };
+  out.familyAllowance = out.dependents.allowance * (rules.familyAllowancePerDependent ?? 0);
+  return out;
 }
 
 export type DependentAlert = { relation: string; age: number; date: string; daysLeft: number };

@@ -7,6 +7,7 @@ import { toISODate, toWareki, todayISO, formatYearsMonths, fiscalYearLabel, half
 import { computeAuto, dependentAlerts } from "@/lib/employeeAuto";
 import { getAutoRules } from "@/lib/settings";
 import { formatYen } from "@/lib/calc";
+import { placementGuide } from "@/lib/payTable";
 import { STATUS_LABEL } from "@/lib/evaluation";
 import { EmployeeForm } from "../EmployeeForm";
 import { addDependent, removeDependent } from "../actions";
@@ -20,7 +21,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const sp = await searchParams;
   const e = await prisma.employee.findUnique({
     where: { id },
-    include: { dependents: true, salaries: { orderBy: { effectiveFrom: "desc" } }, evaluations: { include: { period: true }, orderBy: { period: { startDate: "desc" } } } },
+    include: { dependents: true, salaryGrade: { include: { table: true } }, salaries: { orderBy: { effectiveFrom: "desc" } }, evaluations: { include: { period: true }, orderBy: { period: { startDate: "desc" } } } },
   });
   if (!e) notFound();
   const asOf = sp.asOf && /^\d{4}-\d{2}-\d{2}$/.test(sp.asOf) ? sp.asOf : todayISO();
@@ -37,6 +38,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const auto = computeAuto(input, asOf, rules);
   const alerts = dependentAlerts(input.dependents, asOf, { ...rules, alertDaysBefore: 365 });
   const readOnly = !u.isHR;
+  const guide = placementGuide(auto.age, auto.dependents.count);
+  const currentSalaryRow = e.salaries.find((x) => toISODate(x.effectiveFrom) <= asOf);
+  const currentSalary = currentSalaryRow ? Number(decrypt(currentSalaryRow.amount)) : null;
   const addDep = addDependent.bind(null, e.id);
 
   return (
@@ -58,6 +62,26 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
           <dt>扶養人数</dt><dd>{auto.dependents.count}人(税法上 一般{auto.dependents.taxGeneral}・年少{auto.dependents.taxYoung} / 健保{auto.dependents.healthIns} / 家族手当{auto.dependents.allowance})</dd>
           <dt>次回の評価対象期間</dt><dd>{fiscalYearLabel(auto.nextPeriod.fiscalYear)}{halfLabel(auto.nextPeriod.half)}({toWareki(auto.nextPeriod.start)}〜{toWareki(auto.nextPeriod.end)})</dd>
           <dt>評価対象</dt><dd>{auto.eligibility.eligible ? "対象" : `対象外(${auto.eligibility.reason})`}</dd>
+          <dt>家族手当(見込)</dt><dd>{formatYen(auto.familyAllowance) || "0円"}/月 <span className="muted">(家族手当の対象{auto.dependents.allowance}人)</span></dd>
+          <dt>給料表の位置</dt>
+          <dd>
+            {e.salaryGrade ? (
+              <>
+                {e.salaryGrade.table.name} {e.salaryGrade.label} {e.currentStep ?? "-"}号
+                {e.currentStep != null && <> = {formatYen(e.salaryGrade.steps[e.currentStep])}/{e.salaryGrade.payUnit}</>}
+                {e.currentStep != null && currentSalary != null && currentSalary !== e.salaryGrade.steps[e.currentStep] && (
+                  <span className="badge warn">現給与と一致しません</span>
+                )}
+              </>
+            ) : (
+              "未設定"
+            )}
+          </dd>
+          <dt>初任格付けの目安</dt>
+          <dd>
+            年齢から{guide.byAge}等級{guide.byDependents ? `・扶養人数から${guide.byDependents}等級` : ""}
+            <span className="muted">(全社表の年齢帯・扶養人数の欄より。仮の解釈です)</span>
+          </dd>
         </dl>
       </div>
 

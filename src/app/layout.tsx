@@ -20,6 +20,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               {(u.isHR || u.isExec) && <Link href="/employees">従業員リスト</Link>}
               {(u.isHR || u.isExec) && <Link href="/periods">評価期間・進捗</Link>}
               {(u.isHR || u.isExec) && <Link href="/settings/items">評価項目</Link>}
+              {(u.isHR || u.isExec) && <Link href="/settings/salary-tables">給料表</Link>}
               {(u.isHR || u.isExec) && <Link href="/settings/rules">制度ルール</Link>}
               {(u.isHR || u.isExec || u.isAdmin) && <Link href="/audit">変更履歴</Link>}
               <span className="me">

@@ -3,7 +3,7 @@ import type { EvalStatus, Evaluation, ItemSet, EvaluationItem, MultiRaterScore }
 import { prisma } from "./db";
 import { competencySubtotal, latterSubtotal, rankFor, type Stage } from "./calc";
 import { getAutoRules, getRankRules } from "./settings";
-import { loadEmployeesWithAuto } from "./employees";
+import { loadEmployeesWithAuto, gradeLabel } from "./employees";
 import { formatYearsMonths, monthsBetween, ageAt, toISODate } from "./dates";
 import { effectiveStart, evalEligibility } from "./employeeAuto";
 import type { CurrentUser } from "./session";
@@ -67,7 +67,7 @@ export async function generateEvaluations(periodId: string) {
       code: e.code,
       jobType: e.jobType.name,
       department: e.department.name,
-      grade: e.grade.name,
+      grade: gradeLabel(e),
       paySystem: e.paySystem.name,
       age: ageAt(input.birthDate, end),
       tenure: formatYearsMonths(monthsBetween(effectiveStart(input), end)),

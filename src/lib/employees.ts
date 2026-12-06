@@ -8,6 +8,7 @@ export const employeeInclude = {
   department: true,
   jobType: true,
   grade: true,
+  salaryGrade: { include: { table: true } },
   paySystem: true,
   dependents: true,
   firstEvaluator: { select: { id: true, name: true } },
@@ -57,4 +58,10 @@ export async function loadEmployeesWithAuto(asOf: string, rules: AutoRules, wher
 function salaryAt(rows: { effectiveFrom: Date; amount: string }[], asOf: string): number | null {
   const r = rows.find((x) => toISODate(x.effectiveFrom) <= asOf);
   return r ? Number(decrypt(r.amount)) : null;
+}
+
+/** 表示用の等級名(給料表の等級があればそれを優先)。 */
+export function gradeLabel(e: { salaryGrade?: { label: string; table: { scope: string } } | null; grade?: { name: string } | null }): string {
+  if (e.salaryGrade) return `${e.salaryGrade.label}(${e.salaryGrade.table.scope})`;
+  return e.grade?.name ?? "";
 }

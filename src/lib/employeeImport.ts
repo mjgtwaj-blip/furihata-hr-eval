@@ -6,8 +6,9 @@ import { toISODate } from "./dates";
 import { randomBytes } from "node:crypto";
 
 export const IMPORT_COLUMNS = [
-  "社員番号", "氏名", "生年月日", "入社日", "再入社日", "退職日", "所属", "職種", "等級", "制度区分", "現給与額", "扶養家族",
+  "社員番号", "氏名", "生年月日", "入社日", "再入社日", "退職日", "所属", "職種", "給料表", "等級", "号数", "制度区分", "現給与額", "扶養家族",
 ] as const;
+const OPTIONAL = ["再入社日", "退職日", "扶養家族", "給料表", "号数"];
 
 export type ImportRow = {
   line: number;
@@ -20,6 +21,9 @@ export type ImportRow = {
   department: string;
   jobType: string;
   grade: string;
+  salaryTable: string;
+  salaryGradeId: string | null;
+  step: number | null;
   paySystem: string;
   salary: number | null;
   dependents: { relation: string; birthDate: string }[];
@@ -61,11 +65,12 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
   const ws = wb.worksheets[0];
   const header = (ws.getRow(1).values as ExcelJS.CellValue[]).map((v) => str(v));
   const col = (name: string) => header.indexOf(name);
-  const missing = IMPORT_COLUMNS.filter((c) => c !== "再入社日" && c !== "退職日" && c !== "扶養家族" && col(c) < 0);
+  const missing = IMPORT_COLUMNS.filter((c) => !OPTIONAL.includes(c) && col(c) < 0);
   if (missing.length) throw new Error(`1行目に次の列がありません: ${missing.join("、")}`);
-  const [depts, jobs, grades, systems, existing] = await Promise.all([
+  const [depts, jobs, grades, systems, existing, tables] = await Promise.all([
     prisma.department.findMany(), prisma.jobType.findMany(), prisma.grade.findMany(), prisma.paySystem.findMany(),
     prisma.employee.findMany({ select: { code: true } }),
+    prisma.salaryTable.findMany({ where: { status: "ACTIVE" }, include: { grades: true }, orderBy: { effectiveFrom: "desc" } }),
   ]);
   const rows: ImportRow[] = [];
   ws.eachRow((row, line) => {
@@ -87,7 +92,18 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
     const department = str(get("所属")), jobType = str(get("職種")), grade = str(get("等級")), paySystem = str(get("制度区分"));
     if (!depts.some((d) => d.name === department)) errors.push(`所属「${department}」がマスタにありません`);
     if (!jobs.some((d) => d.name === jobType)) errors.push(`職種「${jobType}」がマスタにありません`);
-    if (!grades.some((d) => d.name === grade || d.code === grade)) errors.push(`等級「${grade}」がマスタにありません`);
+    const salaryTable = str(get("給料表"));
+    let salaryGradeId: string | null = null;
+    if (salaryTable) {
+      const t = tables.find((x) => x.scope === salaryTable || x.name === salaryTable);
+      const g = t?.grades.find((x) => x.label === grade || x.label === `${grade}等級`);
+      if (!t) errors.push(`給料表「${salaryTable}」がありません(全社・事務・広報・施工班・営業・情報化施工部)`);
+      else if (!g) errors.push(`給料表「${salaryTable}」に等級「${grade}」がありません`);
+      else salaryGradeId = g.id;
+    } else if (!grades.some((d) => d.name === grade || d.code === grade)) errors.push(`等級「${grade}」がマスタにありません(給料表の列を入れると給料表の等級で照合します)`);
+    const stepRaw = str(get("号数"));
+    const step = stepRaw === "" ? null : Number(stepRaw);
+    if (step != null && !(Number.isInteger(step) && step >= 0 && step <= 20)) errors.push("号数は0〜20で入力してください");
     if (!systems.some((d) => d.name === paySystem)) errors.push(`制度区分「${paySystem}」がマスタにありません`);
     const sal = str(get("現給与額")).replace(/[,円\s]/g, "");
     const salary = sal ? Number(sal) : null;
@@ -97,7 +113,7 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
       birthDate: birthDate ?? "", hireDate: hireDate ?? "",
       rehireDate: rehireDate && rehireDate !== "invalid" ? rehireDate : null,
       retireDate: retireDate && retireDate !== "invalid" ? retireDate : null,
-      department, jobType, grade, paySystem, salary,
+      department, jobType, grade, salaryTable, salaryGradeId, step, paySystem, salary,
       dependents: parseDependents(str(get("扶養家族")), errors),
       errors,
       exists: existing.some((e) => e.code === code),
@@ -124,7 +140,9 @@ export async function commitEmployeeRows(rows: ImportRow[]) {
       retireDate: r.retireDate ? new Date(r.retireDate) : null,
       departmentId: depts.find((d) => d.name === r.department)!.id,
       jobTypeId: jobs.find((d) => d.name === r.jobType)!.id,
-      gradeId: grades.find((d) => d.name === r.grade || d.code === r.grade)!.id,
+      gradeId: r.salaryGradeId ? null : grades.find((d) => d.name === r.grade || d.code === r.grade)?.id ?? null,
+      salaryGradeId: r.salaryGradeId,
+      currentStep: r.step,
       paySystemId: systems.find((d) => d.name === r.paySystem)!.id,
     };
     const e = await prisma.employee.upsert({
@@ -152,15 +170,16 @@ export async function buildImportTemplate() {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("従業員リスト");
   ws.addRow([...IMPORT_COLUMNS]);
-  ws.addRow(["9001", "見本 太郎", "1990/04/01", "2015/04/01", "", "", "土木部", "土木(現場施工管理)", "3等級", "月給制", 280000, "配偶者:1991/05/05; 長男:2018/06/06"]);
+  ws.addRow(["9001", "見本 太郎", "1990/04/01", "2015/04/01", "", "", "土木部", "土木(現場施工管理)", "施工班", "3等級", 4, "月給制", 281000, "配偶者:1991/05/05; 長男:2018/06/06"]);
   ws.getRow(1).font = { bold: true };
   ws.columns.forEach((c) => (c.width = 16));
-  ws.getColumn(12).width = 40;
+  ws.getColumn(14).width = 40;
   const note = wb.addWorksheet("書き方");
   [
     ["列", "書き方"],
     ["日付", "2026/04/01 または 令和8年4月1日"],
-    ["所属・職種・等級・制度区分", "アプリのマスタと同じ名前で書いてください"],
+    ["所属・職種・制度区分", "アプリのマスタと同じ名前で書いてください"],
+    ["給料表・等級・号数", "給料表は 全社/事務/広報/施工班/営業/情報化施工部 のどれか。等級は「準1等級」「9等級」など表の見出しどおり。号数は0〜20"],
     ["扶養家族", "続柄:生年月日 を ; で区切る(例 長男:2010/04/01; 配偶者:1985/01/01)"],
     ["自動項目", "年齢・在籍年数・扶養人数・評価対象かどうかはアプリが計算します。書かなくて構いません"],
   ].forEach((r) => note.addRow(r));

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { requireConsentedUser } from "@/lib/consent";
 import { getAutoRules } from "@/lib/settings";
-import { loadEmployeesWithAuto } from "@/lib/employees";
+import { loadEmployeesWithAuto, gradeLabel } from "@/lib/employees";
 import { fiscalYearLabel, formatYearsMonths, halfLabel, toWareki, todayISO } from "@/lib/dates";
 import { formatYen } from "@/lib/calc";
 
@@ -71,6 +71,7 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
               <th>在籍年数</th>
               <th className="num">扶養人数</th>
               <th className="num">現給与</th>
+              <th className="num">家族手当(見込)</th>
               <th>次回の評価対象期間</th>
               <th>評価対象</th>
             </tr>
@@ -85,14 +86,15 @@ export default async function EmployeesPage({ searchParams }: { searchParams: Pr
                 </td>
                 <td>{e.department.name}</td>
                 <td className="hide-sm">{e.jobType.name}</td>
-                <td>{e.grade.name}</td>
+                <td>{gradeLabel(e)}{e.currentStep != null ? ` ${e.currentStep}号` : ""}</td>
                 <td className="hide-sm">{e.paySystem.name}</td>
                 <td className="num">{auto.age}</td>
                 <td>{formatYearsMonths(auto.tenureMonths)}</td>
                 <td className="num" title={`一般${auto.dependents.taxGeneral} 年少${auto.dependents.taxYoung} 健保${auto.dependents.healthIns} 手当${auto.dependents.allowance}`}>
                   {auto.dependents.count}
                 </td>
-                <td className="num">{formatYen(salary)}</td>
+                <td className="num">{formatYen(salary)}{e.salaryGrade?.payUnit === "年" ? "/年" : ""}</td>
+                <td className="num">{auto.familyAllowance ? formatYen(auto.familyAllowance) : ""}</td>
                 <td>
                   {fiscalYearLabel(auto.nextPeriod.fiscalYear)}
                   {halfLabel(auto.nextPeriod.half)}

@@ -36,6 +36,8 @@ async function main() {
     prisma.itemSet.deleteMany(),
     prisma.rankRule.deleteMany(),
     prisma.setting.deleteMany(),
+    prisma.salaryGrade.deleteMany(),
+    prisma.salaryTable.deleteMany(),
     prisma.user.deleteMany(),
     prisma.salary.deleteMany(),
     prisma.dependent.deleteMany(),
@@ -68,12 +70,11 @@ async function main() {
     DAILY: await prisma.paySystem.create({ data: { code: "DAILY", name: "日当制", payUnit: "日", order: 3, active: false } }),
     TRAINEE: await prisma.paySystem.create({ data: { code: "TRAINEE", name: "技能実習生用", payUnit: "月", order: 4 } }),
   };
-  const grades = await Promise.all(
+  await Promise.all(
     [1, 2, 3, 4, 5, 6].map((n) =>
-      prisma.grade.create({ data: { code: String(n), name: `${n}等級`, order: n, yenPerStep: 800 + n * 200 } }),
+      prisma.grade.create({ data: { code: String(n), name: `${n}等級`, order: n } }),
     ),
   );
-  const grade = (n: number) => grades[n - 1];
 
   // 評価項目の版(現行様式2点)
   const createSet = async (data: {
@@ -119,24 +120,45 @@ async function main() {
   await prisma.setting.create({ data: { key: "autoRules", value: DEFAULT_AUTO_RULES } });
 
   // 社員(架空)
-  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; grade: number; ps: keyof typeof ps; salary: number; step: number; roles?: Role[]; deps?: [string, string][] };
+  // 給料表(給与改定案から取り込んだ金額表)
+  type TableJson = { name: string; scope: string; effectiveFrom: string; status: "ACTIVE" | "RETIRED"; note: string | null; sheet: string; grades: { label: string; payUnit: string; steps: number[] }[] };
+  const tableJson: TableJson[] = JSON.parse(readFileSync(path.join(__dirname, "salary-tables.json"), "utf8"));
+  const sgrade: Record<string, { id: string; steps: number[] }> = {};
+  for (const t of tableJson) {
+    const created = await prisma.salaryTable.create({
+      data: {
+        name: t.name, scope: t.scope, effectiveFrom: new Date(t.effectiveFrom), status: t.status, note: t.note, sourceSheet: t.sheet,
+        grades: { create: t.grades.map((g, i) => ({ label: g.label, order: i, payUnit: g.payUnit, steps: g.steps })) },
+      },
+      include: { grades: true },
+    });
+    if (t.status === "ACTIVE") for (const g of created.grades) sgrade[`${t.scope}/${g.label}`] = { id: g.id, steps: g.steps };
+  }
+
+  // 社員(架空)。給与は給料表の等級・号数どおりのダミー
+  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table: string; gl: string; step: number; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
   const people: P[] = [
-    { code: "0001", name: "山田 太郎", birth: "1962-05-10", hire: "1988-04-01", dept: "本社", job: "経営", grade: 6, ps: "ANNUAL", salary: 9600000, step: 30, roles: ["EMPLOYEE", "EXEC"] },
-    { code: "0002", name: "佐藤 花子", birth: "1978-11-22", hire: "2005-04-01", dept: "総務部", job: "事務", grade: 4, ps: "MONTHLY", salary: 320000, step: 22, roles: ["EMPLOYEE", "HR"], deps: [["長女", "2010-12-20"], ["長男", "2014-03-03"]] },
-    { code: "0003", name: "鈴木 一郎", birth: "1970-02-14", hire: "1995-04-01", dept: "土木部", job: "土木", grade: 5, ps: "ANNUAL", salary: 6400000, step: 26, deps: [["配偶者", "1972-06-01"], ["長男", "2003-08-15"]] },
-    { code: "0004", name: "高橋 次郎", birth: "1975-07-01", hire: "2000-04-01", dept: "建設部", job: "建設", grade: 5, ps: "MONTHLY", salary: 380000, step: 24, deps: [["配偶者", "1977-01-10"]] },
-    { code: "0005", name: "田中 三郎", birth: "1980-09-30", hire: "2003-04-01", dept: "営業部", job: "営業", grade: 5, ps: "MONTHLY", salary: 370000, step: 23, deps: [["配偶者", "1982-02-02"], ["次男", "2007-01-05"]] },
-    { code: "0006", name: "伊藤 美咲", birth: "1990-04-12", hire: "2013-04-01", dept: "土木部", job: "土木", grade: 3, ps: "MONTHLY", salary: 285000, step: 15 },
-    { code: "0007", name: "渡辺 健", birth: "1988-12-03", hire: "2011-04-01", dept: "土木部", job: "土木", grade: 3, ps: "MONTHLY", salary: 295000, step: 16, deps: [["配偶者", "1990-03-03"], ["長女", "2019-05-05"]] },
-    { code: "0008", name: "中村 翔", birth: "1995-06-18", hire: "2018-04-01", dept: "土木部", job: "土木", grade: 2, ps: "MONTHLY", salary: 245000, step: 10 },
-    { code: "0009", name: "小林 大輔", birth: "1985-01-25", hire: "2009-10-01", dept: "建設部", job: "建設", grade: 3, ps: "MONTHLY", salary: 300000, step: 17, deps: [["長男", "2008-12-28"]] },
-    { code: "0010", name: "加藤 誠", birth: "1998-08-08", hire: "2021-04-01", dept: "建設部", job: "建設", grade: 2, ps: "MONTHLY", salary: 235000, step: 8 },
-    { code: "0011", name: "吉田 彩", birth: "1993-10-10", hire: "2016-04-01", dept: "営業部", job: "営業", grade: 3, ps: "MONTHLY", salary: 280000, step: 14 },
-    { code: "0012", name: "山本 直樹", birth: "1999-03-21", hire: "2022-04-01", dept: "営業部", job: "営業", grade: 1, ps: "MONTHLY", salary: 225000, step: 6 },
-    { code: "0013", name: "松本 由美", birth: "1987-05-05", hire: "2012-04-01", rehire: "2024-04-01", dept: "総務部", job: "事務", grade: 2, ps: "MONTHLY", salary: 240000, step: 9, deps: [["長男", "2016-07-07"]] },
-    { code: "0014", name: "グエン ヴァン アン", birth: "2001-02-11", hire: "2024-07-01", dept: "建設部", job: "建設", grade: 1, ps: "TRAINEE", salary: 200000, step: 3 },
-    { code: "0015", name: "井上 拓海", birth: "2003-04-01", hire: "2026-10-01", dept: "土木部", job: "土木", grade: 1, ps: "MONTHLY", salary: 215000, step: 1 },
+    { code: "0001", name: "山田 太郎", birth: "1962-05-10", hire: "1988-04-01", dept: "本社", job: "経営", table: "全社", gl: "22等級", step: 10, ps: "ANNUAL", roles: ["EMPLOYEE", "EXEC"] },
+    { code: "0002", name: "佐藤 花子", birth: "1978-11-22", hire: "2005-04-01", dept: "総務部", job: "事務", table: "事務", gl: "18等級", step: 12, ps: "MONTHLY", roles: ["EMPLOYEE", "HR"], deps: [["長女", "2010-12-20"], ["長男", "2014-03-03"]] },
+    { code: "0003", name: "鈴木 一郎", birth: "1970-02-14", hire: "1995-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "15等級", step: 6, ps: "ANNUAL", deps: [["配偶者", "1972-06-01"], ["長男", "2003-08-15"]] },
+    { code: "0004", name: "高橋 次郎", birth: "1975-07-01", hire: "2000-04-01", dept: "建設部", job: "建設", table: "施工班", gl: "10等級", step: 15, ps: "MONTHLY", deps: [["配偶者", "1977-01-10"]] },
+    { code: "0005", name: "田中 三郎", birth: "1980-09-30", hire: "2003-04-01", dept: "営業部", job: "営業", table: "営業", gl: "9等級", step: 8, ps: "ANNUAL", deps: [["配偶者", "1982-02-02"], ["次男", "2007-01-05"]] },
+    { code: "0006", name: "伊藤 美咲", birth: "1990-04-12", hire: "2013-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "6等級", step: 10, ps: "MONTHLY" },
+    { code: "0007", name: "渡辺 健", birth: "1988-12-03", hire: "2011-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "7等級", step: 12, ps: "MONTHLY", deps: [["配偶者", "1990-03-03"], ["長女", "2019-05-05"]] },
+    { code: "0008", name: "中村 翔", birth: "1995-06-18", hire: "2018-04-01", dept: "土木部", job: "土木", table: "施工班", gl: "3等級", step: 6, ps: "MONTHLY" },
+    { code: "0009", name: "小林 大輔", birth: "1985-01-25", hire: "2009-10-01", dept: "建設部", job: "建設", table: "施工班", gl: "8等級", step: 19, ps: "MONTHLY", deps: [["長男", "2008-12-28"]] },
+    { code: "0010", name: "加藤 誠", birth: "1998-08-08", hire: "2021-04-01", dept: "建設部", job: "建設", table: "施工班", gl: "2等級", step: 5, ps: "MONTHLY" },
+    { code: "0011", name: "吉田 彩", birth: "1993-10-10", hire: "2016-04-01", dept: "営業部", job: "営業", table: "営業", gl: "5等級", step: 6, ps: "ANNUAL" },
+    { code: "0012", name: "山本 直樹", birth: "1999-03-21", hire: "2022-04-01", dept: "営業部", job: "営業", table: "営業", gl: "1等級", step: 2, ps: "ANNUAL" },
+    { code: "0013", name: "松本 由美", birth: "1987-05-05", hire: "2012-04-01", rehire: "2024-04-01", dept: "総務部", job: "事務", table: "事務", gl: "6等級", step: 4, ps: "MONTHLY", deps: [["長男", "2016-07-07"]] },
+    { code: "0014", name: "グエン ヴァン アン", birth: "2001-02-11", hire: "2024-07-01", dept: "建設部", job: "建設", table: "施工班", gl: "準1等級", step: 2, ps: "TRAINEE" },
+    { code: "0015", name: "井上 拓海", birth: "2003-04-01", hire: "2026-10-01", dept: "土木部", job: "土木", table: "施工班", gl: "準2等級", step: 0, ps: "MONTHLY" },
   ];
+  const sg = (p: P) => {
+    const g = sgrade[`${p.table}/${p.gl}`];
+    if (!g) throw new Error(`給料表に ${p.table}/${p.gl} がありません`);
+    return g;
+  };
   const emp: Record<string, string> = {};
   for (const p of people) {
     const e = await prisma.employee.create({
@@ -149,7 +171,7 @@ async function main() {
         rehireDate: p.rehire ? new Date(p.rehire) : null,
         departmentId: dept(p.dept).id,
         jobTypeId: job(p.job).id,
-        gradeId: grade(p.grade).id,
+        salaryGradeId: sg(p).id,
         paySystemId: ps[p.ps].id,
         currentStep: p.step,
         dependents: {
@@ -161,7 +183,7 @@ async function main() {
             familyAllowance: relation !== "配偶者",
           })),
         },
-        salaries: { create: { effectiveFrom: new Date("2026-04-01"), amount: encrypt(String(p.salary)), step: p.step } },
+        salaries: { create: { effectiveFrom: new Date("2026-04-01"), amount: encrypt(String(sg(p).steps[p.step])), step: p.step } },
       },
     });
     emp[p.code] = e.id;

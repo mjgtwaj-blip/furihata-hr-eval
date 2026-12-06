@@ -65,7 +65,7 @@ export async function EmployeeForm({ id, init, readOnly }: { id: string | null; 
             <input type="checkbox" name="onLeave" defaultChecked={init.onLeave} disabled={readOnly} /> 休職中
           </label>
           <label style={{ display: "flex", gap: 6, color: "inherit" }}>
-            <input type="checkbox" name="noLicense" defaultChecked={init.noLicense} disabled={readOnly} /> 免許未取得(施工班は号数の額から減額)
+            <input type="checkbox" name="noLicense" defaultChecked={init.noLicense} disabled={readOnly} /> 普通免許なし(施工班は号数の額から1万円減額)
           </label>
         </div>
         <div><label>1次評価者</label>{sel("firstEvaluatorId", people.map((p) => ({ id: p.id, name: `${p.code} ${p.name}` })), true)}</div>

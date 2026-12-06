@@ -230,7 +230,7 @@ const sheetUrl = globalThis.sheetUrl;
   await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "井上 拓海" }).first().click()]);
   await page.waitForLoadState("networkidle");
   const lic = await page.locator("main").innerText();
-  check(lic.includes("免許未取得のため表の額から10,000円減額") && !lic.includes("現給与と一致しません"), "免許未取得の人は給料表の額から1万円減額して表示");
+  check(lic.includes("普通免許なしのため表の額から10,000円減額") && !lic.includes("現給与と一致しません"), "普通免許なしの人は給料表の額から1万円減額して表示");
   await ctx.close();
 }
 await browser.close();

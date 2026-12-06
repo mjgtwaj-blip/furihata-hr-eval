@@ -115,7 +115,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
           <dt>評価ランク</dt><dd>{ev.finalRank ?? ev.autoRank ?? "-"}</dd>
           <dt>号棒増減の提案</dt><dd>{rule ? formatStep(rule.stepChange) : "-"}(ランク表より)</dd>
           <dt>給料表</dt><dd>{sg ? `${sg.table.name} ${sg.label}(${sg.payUnit}額)` : "未設定"}</dd>
-          {deduction > 0 && <><dt>免許未取得</dt><dd>各号の額から {formatYen(deduction)} 差し引いて計算しています</dd></>}
+          {deduction > 0 && <><dt>普通免許なし</dt><dd>各号の額から {formatYen(deduction)} 差し引いて計算しています</dd></>}
           <dt>期間末日の号数</dt><dd>{baseStep != null ? `${baseStep}号` : "-"}</dd>
           <dt>期間末日の給与</dt><dd>{formatYen(current)}({unit}額)</dd>
           {table ? (

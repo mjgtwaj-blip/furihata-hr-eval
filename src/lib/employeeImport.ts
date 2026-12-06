@@ -6,9 +6,9 @@ import { toISODate } from "./dates";
 import { randomBytes } from "node:crypto";
 
 export const IMPORT_COLUMNS = [
-  "社員番号", "氏名", "生年月日", "入社日", "再入社日", "退職日", "所属", "職種", "給料表", "等級", "号数", "制度区分", "現給与額", "扶養家族", "免許未取得",
+  "社員番号", "氏名", "生年月日", "入社日", "再入社日", "退職日", "所属", "職種", "給料表", "等級", "号数", "制度区分", "現給与額", "扶養家族", "普通免許なし",
 ] as const;
-const OPTIONAL = ["再入社日", "退職日", "扶養家族", "給料表", "号数", "免許未取得"];
+const OPTIONAL = ["再入社日", "退職日", "扶養家族", "給料表", "号数", "普通免許なし"];
 
 export type ImportRow = {
   line: number;
@@ -115,7 +115,7 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
       rehireDate: rehireDate && rehireDate !== "invalid" ? rehireDate : null,
       retireDate: retireDate && retireDate !== "invalid" ? retireDate : null,
       department, jobType, grade, salaryTable, salaryGradeId, step, paySystem, salary,
-      noLicense: /^(○|〇|はい|有|あり|1|true|未取得)$/i.test(str(get("免許未取得"))),
+      noLicense: /^(○|〇|はい|有|あり|1|true|未取得)$/i.test(str(get("普通免許なし") ?? get("免許未取得"))),
       dependents: parseDependents(str(get("扶養家族")), errors),
       errors,
       exists: existing.some((e) => e.code === code),
@@ -183,7 +183,7 @@ export async function buildImportTemplate() {
     ["日付", "2026/04/01 または 令和8年4月1日"],
     ["所属・職種・制度区分", "アプリのマスタと同じ名前で書いてください"],
     ["給料表・等級・号数", "給料表は 事務/広報/施工班/営業/情報化施工部 のどれか。等級は「準1等級」「9等級」など表の見出しどおり。号数は0〜20"],
-    ["免許未取得", "免許を取得していない人は ○ を入れる(施工班の給料表では号数の額から1万円減額)。空欄は取得済み"],
+    ["普通免許なし", "普通自動車免許を持っていない人は ○ を入れる(施工班の給料表では号数の額から1万円減額)。空欄は取得済み"],
     ["扶養家族", "続柄:生年月日 を ; で区切る(例 長男:2010/04/01; 配偶者:1985/01/01)"],
     ["自動項目", "年齢・在籍年数・扶養人数・評価対象かどうかはアプリが計算します。書かなくて構いません"],
   ].forEach((r) => note.addRow(r));

@@ -74,7 +74,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
               <>
                 {e.salaryGrade.table.name} {e.salaryGrade.label} {e.currentStep ?? "-"}号
                 {e.currentStep != null && <> = {formatYen(e.salaryGrade.steps[e.currentStep] - deduction)}/{e.salaryGrade.payUnit}</>}
-                {deduction > 0 && <span className="muted">(免許未取得のため表の額から{formatYen(deduction)}減額)</span>}
+                {deduction > 0 && <span className="muted">(普通免許なしのため表の額から{formatYen(deduction)}減額)</span>}
                 {e.currentStep != null && currentSalary != null && currentSalary !== e.salaryGrade.steps[e.currentStep] - deduction && (
                   <span className="badge warn">現給与と一致しません</span>
                 )}

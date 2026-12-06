@@ -1,0 +1,394 @@
+// 降旗興業 人事評価アプリ データモデル(第1段階)
+// 🔒 の付いた列はアプリ側で AES-256-GCM 暗号化した文字列を保存する。
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  EMPLOYEE // 本人
+  HR // 人事
+  EXEC // 経営
+  ADMIN // システム管理
+}
+
+enum ItemSetStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+enum LatterType {
+  COMMENT // 旧様式: 総合コメント評価(直してほしい点・良かった点)
+  MULTI_RATER // 改定案: 多面評価の平均 + 1次・2次・最終
+}
+
+enum Half {
+  FIRST // 上期
+  SECOND // 下期
+}
+
+enum EvalStatus {
+  NOT_STARTED // 未着手
+  GOAL_SET // 目標設定済
+  SELF_DONE // 自己評価済
+  FIRST_DONE // 1次済
+  SECOND_DONE // 2次済
+  FINALIZED // 確定
+}
+
+// ---------- マスタ ----------
+
+model User {
+  id          String    @id @default(cuid())
+  email       String    @unique
+  displayName String
+  roles       Role[]    @default([EMPLOYEE])
+  active      Boolean   @default(true)
+  employeeId  String?   @unique
+  employee    Employee? @relation(fields: [employeeId], references: [id])
+  consents    Consent[]
+  createdAt   DateTime  @default(now())
+}
+
+model Department {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  order     Int        @default(0)
+  active    Boolean    @default(true)
+  employees Employee[]
+}
+
+model JobType {
+  id          String     @id @default(cuid())
+  name        String     @unique
+  description String? // AI提案用の職種説明(第3段階)
+  employees   Employee[]
+}
+
+model PaySystem {
+  id        String     @id @default(cuid())
+  code      String     @unique // ANNUAL / MONTHLY / DAILY / TRAINEE
+  name      String // 年俸制 / 月給制 / 日当制 / 技能実習生用
+  payUnit   String // 年 / 月 / 日
+  active    Boolean    @default(true) // 日当制は廃止済みのため false(過去データ用)
+  order     Int        @default(0)
+  grades    Grade[]
+  employees Employee[]
+  itemSets  ItemSet[]
+}
+
+model Grade {
+  id          String     @id @default(cuid())
+  paySystemId String?
+  paySystem   PaySystem? @relation(fields: [paySystemId], references: [id])
+  code        String
+  name        String
+  yenPerStep  Int? // 1号棒あたりの金額(号棒表が無い間の仮置き)。null なら昇降給額は手入力
+  order       Int        @default(0)
+  employees   Employee[]
+
+  @@unique([paySystemId, code])
+}
+
+model Employee {
+  id          String     @id @default(cuid())
+  code        String     @unique // 社員番号
+  anonId      String     @unique // AI送信などに使う匿名ID
+  name        String
+  birthDate   String // 🔒 YYYY-MM-DD
+  hireDate    DateTime   @db.Date
+  rehireDate  DateTime?  @db.Date
+  retireDate  DateTime?  @db.Date
+  onLeave     Boolean    @default(false) // 休職中
+  departmentId String
+  department  Department @relation(fields: [departmentId], references: [id])
+  jobTypeId   String
+  jobType     JobType    @relation(fields: [jobTypeId], references: [id])
+  gradeId     String
+  grade       Grade      @relation(fields: [gradeId], references: [id])
+  paySystemId String
+  paySystem   PaySystem  @relation(fields: [paySystemId], references: [id])
+  currentStep Int? // 現在の号棒
+
+  firstEvaluatorId  String?
+  firstEvaluator    Employee?  @relation("FirstEvaluator", fields: [firstEvaluatorId], references: [id])
+  secondEvaluatorId String?
+  secondEvaluator   Employee?  @relation("SecondEvaluator", fields: [secondEvaluatorId], references: [id])
+  finalEvaluatorId  String?
+  finalEvaluator    Employee?  @relation("FinalEvaluator", fields: [finalEvaluatorId], references: [id])
+  firstOf           Employee[] @relation("FirstEvaluator")
+  secondOf          Employee[] @relation("SecondEvaluator")
+  finalOf           Employee[] @relation("FinalEvaluator")
+
+  user        User?
+  dependents  Dependent[]
+  salaries    Salary[]
+  evaluations Evaluation[]
+  raterIn     PeriodRater[]
+  raterScores MultiRaterScore[]
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+model Dependent {
+  id                 String   @id @default(cuid())
+  employeeId         String
+  employee           Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  relation           String // 続柄
+  birthDate          String // 🔒 YYYY-MM-DD
+  cohabiting         Boolean  @default(true)
+  incomeOk           Boolean  @default(true) // 収入要件を満たす(人事が入力)
+  healthInsDependent Boolean  @default(false) // 健康保険の被扶養者
+  familyAllowance    Boolean  @default(false) // 家族手当の対象
+  note               String?
+}
+
+model Salary {
+  id            String   @id @default(cuid())
+  employeeId    String
+  employee      Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  effectiveFrom DateTime @db.Date
+  amount        String // 🔒 金額(円)
+  step          Int?
+  note          String?
+  createdAt     DateTime @default(now())
+}
+
+// ---------- 評価制度の設定(版管理) ----------
+
+model ItemSet {
+  id            String         @id @default(cuid())
+  name          String // 例: 改定案(R7年10月)
+  paySystemId   String? // null = 全制度共通
+  paySystem     PaySystem?     @relation(fields: [paySystemId], references: [id])
+  effectiveFrom DateTime       @db.Date
+  status        ItemSetStatus  @default(DRAFT)
+  compItemCount Int            @default(8) // 1人が選ぶコンピテンシー項目数
+  perItemMax    Int            @default(10) // 1項目の満点(仮置き)
+  compMax       Int            @default(80)
+  latterType    LatterType     @default(MULTI_RATER)
+  latterMax     Int            @default(20)
+  latterLabels  String[] // 後半の項目名
+  parentId      String? // 複製元の版
+  categories    ItemCategory[]
+  evaluations   Evaluation[]
+  createdAt     DateTime       @default(now())
+}
+
+model ItemCategory {
+  id        String  @id @default(cuid())
+  itemSetId String
+  itemSet   ItemSet @relation(fields: [itemSetId], references: [id], onDelete: Cascade)
+  code      String // A, B, C ...
+  name      String // 例: A群：自己の成熟性
+  order     Int     @default(0)
+  items     Item[]
+}
+
+model Item {
+  id         String       @id @default(cuid())
+  categoryId String
+  category   ItemCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  no         String // 様式上の番号(欠番あり)
+  name       String
+  detail     String
+  order      Int          @default(0)
+}
+
+// 合計点 → 評価ランク・号棒増減(様式に記載の表)
+model RankRule {
+  id         String @id @default(cuid())
+  minScore   Float // 以上
+  maxScore   Float? // 未満(null = 上限なし)
+  rank       String
+  stepChange Int
+  order      Int    @default(0)
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+// ---------- 評価の運用 ----------
+
+model Period {
+  id          String        @id @default(cuid())
+  fiscalYear  Int // 西暦の年度(2026 = 令和8年度)
+  half        Half
+  startDate   DateTime      @db.Date
+  endDate     DateTime      @db.Date
+  reviewStart DateTime?     @db.Date
+  reviewEnd   DateTime?     @db.Date
+  itemSetId   String?
+  closed      Boolean       @default(false)
+  evaluations Evaluation[]
+  raters      PeriodRater[]
+  createdAt   DateTime      @default(now())
+
+  @@unique([fiscalYear, half])
+}
+
+// 期ごとの多面評価者
+model PeriodRater {
+  periodId   String
+  period     Period   @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  employeeId String
+  employee   Employee @relation(fields: [employeeId], references: [id])
+
+  @@id([periodId, employeeId])
+}
+
+model Evaluation {
+  id         String     @id @default(cuid())
+  periodId   String
+  period     Period     @relation(fields: [periodId], references: [id])
+  employeeId String
+  employee   Employee   @relation(fields: [employeeId], references: [id])
+  itemSetId  String
+  itemSet    ItemSet    @relation(fields: [itemSetId], references: [id])
+  status     EvalStatus @default(NOT_STARTED)
+
+  // 評価期間末日時点のヘッダー情報の控え(年齢・勤続・所属・等級・評価者名など)
+  header Json
+
+  firstEvaluatorId  String?
+  secondEvaluatorId String?
+  finalEvaluatorId  String?
+
+  // 後半(20点)の点数。COMMENT: 各0〜20 / MULTI_RATER: 1次・2次・最終 各1〜4
+  latterSelf   Int?
+  latterFirst  Int?
+  latterSecond Int?
+  latterFinal  Int?
+
+  firstReview  String?
+  secondReview String?
+  finalReview  String?
+
+  totalScore Float?
+  autoRank   String?
+  finalRank  String?
+
+  finalizedByUserId String?
+  finalizedAt       DateTime?
+
+  items       EvaluationItem[]
+  latterItems LatterItem[]
+  raterScores MultiRaterScore[]
+  payDecision PayDecision?
+  events      StatusEvent[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@unique([periodId, employeeId])
+}
+
+model EvaluationItem {
+  id             String     @id @default(cuid())
+  evaluationId   String
+  evaluation     Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  order          Int
+  itemId         String? // 選んだ項目(版の項目)
+  categoryName   String? // 控え
+  itemName       String?
+  itemDetail     String?
+  goal           String? // 目標設定項目
+  midPoint       String? // 中間点
+  midSelfComment String? // 中間自己コメント
+  selfText       String? // 自己評価(文章)
+  firstText      String? // 1次評価(文章)
+  actionForGoal  String? // 目標達成に対しての行動(改定案)
+  scoreSelf      Int?
+  scoreFirst     Int?
+  scoreSecond    Int?
+  scoreFinal     Int?
+
+  @@unique([evaluationId, order])
+}
+
+// 後半の項目(旧様式: 直してほしい点/良かった点、改定案: 情報処理/会社)
+model LatterItem {
+  id            String     @id @default(cuid())
+  evaluationId  String
+  evaluation    Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  order         Int
+  label         String
+  text          String? // 本人記入 / 旧様式の本文
+  firstComment  String?
+  secondComment String?
+  finalComment  String?
+
+  @@unique([evaluationId, order])
+}
+
+model MultiRaterScore {
+  id           String     @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  raterId      String
+  rater        Employee   @relation(fields: [raterId], references: [id])
+  latterOrder  Int
+  score        Int // 0〜100
+  comment      String?
+
+  @@unique([evaluationId, raterId, latterOrder])
+}
+
+model PayDecision {
+  id                  String     @id @default(cuid())
+  evaluationId        String     @unique
+  evaluation          Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  oldSalary           String // 🔒
+  suggestedStepChange Int?
+  decidedStepChange   Int?
+  raiseAmount         String? // 🔒
+  newSalary           String? // 🔒
+  reason              String?
+  decidedByUserId     String?
+  decidedAt           DateTime?
+}
+
+model StatusEvent {
+  id           String     @id @default(cuid())
+  evaluationId String
+  evaluation   Evaluation @relation(fields: [evaluationId], references: [id], onDelete: Cascade)
+  action       String // submit / approve / return / finalize
+  fromStatus   EvalStatus
+  toStatus     EvalStatus
+  actorUserId  String
+  comment      String?
+  at           DateTime   @default(now())
+}
+
+// ---------- 同意・記録 ----------
+
+model Consent {
+  id        String    @id @default(cuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id])
+  kind      String // EVALUATION / PERSONALITY / AI
+  version   String
+  agreed    Boolean
+  at        DateTime  @default(now())
+  revokedAt DateTime?
+}
+
+model AuditLog {
+  id          String   @id @default(cuid())
+  at          DateTime @default(now())
+  actorUserId String?
+  actorName   String?
+  entity      String
+  entityId    String?
+  action      String
+  before      Json?
+  after       Json?
+}

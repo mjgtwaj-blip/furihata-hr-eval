@@ -6,9 +6,9 @@ import { toISODate } from "./dates";
 import { randomBytes } from "node:crypto";
 
 export const IMPORT_COLUMNS = [
-  "社員番号", "氏名", "生年月日", "入社日", "再入社日", "退職日", "所属", "職種", "給料表", "等級", "号数", "制度区分", "現給与額", "扶養家族", "普通免許なし",
+  "社員番号", "氏名", "生年月日", "入社日", "再入社日", "退職日", "所属", "職種", "給料表", "等級", "号数", "制度区分", "現給与額", "扶養家族", "普通免許なし", "国家資格2級以上",
 ] as const;
-const OPTIONAL = ["再入社日", "退職日", "扶養家族", "給料表", "号数", "普通免許なし"];
+const OPTIONAL = ["再入社日", "退職日", "扶養家族", "給料表", "号数", "普通免許なし", "国家資格2級以上"];
 
 export type ImportRow = {
   line: number;
@@ -25,6 +25,7 @@ export type ImportRow = {
   salaryGradeId: string | null;
   step: number | null;
   noLicense: boolean;
+  nationalQual2: boolean;
   paySystem: string;
   salary: number | null;
   dependents: { relation: string; birthDate: string }[];
@@ -118,6 +119,7 @@ export async function parseEmployeeWorkbook(buf: ArrayBuffer): Promise<ImportRow
       retireDate: retireDate && retireDate !== "invalid" ? retireDate : null,
       department, jobType, grade, salaryTable, salaryGradeId, step, paySystem, salary,
       noLicense,
+      nationalQual2: /^(○|〇|はい|有|あり|1|true)$/i.test(str(get("国家資格2級以上"))),
       dependents: parseDependents(str(get("扶養家族")), errors),
       errors,
       exists: existing.some((e) => e.code === code),
@@ -148,6 +150,7 @@ export async function commitEmployeeRows(rows: ImportRow[]) {
       salaryGradeId: r.salaryGradeId,
       currentStep: r.step,
       noLicense: r.noLicense,
+      nationalQual2: r.nationalQual2,
       paySystemId: systems.find((d) => d.name === r.paySystem)!.id,
     };
     const e = await prisma.employee.upsert({
@@ -186,6 +189,7 @@ export async function buildImportTemplate() {
     ["所属・職種・制度区分", "アプリのマスタと同じ名前で書いてください"],
     ["給料表・等級・号数", "給料表は 事務/広報/施工班/営業/情報化施工部 のどれか。等級は「準1等級」「9等級」など表の見出しどおり。号数は0〜20"],
     ["普通免許なし", "普通自動車免許を持っていない人は ○ を入れる(施工班の給料表では号数の額から1万円減額)。空欄は取得済み"],
+    ["国家資格2級以上", "国家資格(2級以上)を持っている人は ○(月給から年俸の等級へ移行できる)"],
     ["扶養家族", "続柄:生年月日 を ; で区切る(例 長男:2010/04/01; 配偶者:1985/01/01)"],
     ["自動項目", "年齢・在籍年数・扶養人数・評価対象かどうかはアプリが計算します。書かなくて構いません"],
   ].forEach((r) => note.addRow(r));

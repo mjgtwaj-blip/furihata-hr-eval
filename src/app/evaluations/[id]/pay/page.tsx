@@ -31,7 +31,7 @@ async function loadBasis(evaluationId: string) {
   const sg = ev.employee.salaryGrade ? withDeduction(ev.employee.salaryGrade, deduction) : null;
   // 号数: 給与履歴の号数 → 給料表で金額が一致する号数 → 社員マスタの号数 の順に使う
   const baseStep = base?.step ?? (sg && current != null ? stepForAmount(sg, current) : null) ?? ev.employee.currentStep;
-  return { ev, rule, current, baseStep, sg, deduction, licenseWarning };
+  return { ev, rule, current, baseStep, sg, deduction, licenseWarning, nextGrade };
 }
 
 async function decide(evaluationId: string, formData: FormData) {
@@ -91,11 +91,13 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   if (!u.canSeeSensitive) return <p className="error">給与情報は人事・経営のみ見られます。</p>;
   const b = await loadBasis(id);
   if (!b) notFound();
-  const { ev, rule, current, baseStep, sg, deduction, licenseWarning } = b;
+  const { ev, rule, current, baseStep, sg, deduction, licenseWarning, nextGrade } = b;
   const h = ev.header as unknown as EvalHeader;
   const p = ev.payDecision;
   const yenPerStep = ev.employee.grade?.yenPerStep ?? null;
   const table = sg && rule && baseStep != null ? suggestFromTable(sg, baseStep, rule.stepChange, current) : null;
+  const toAnnual = !!table?.cappedTop && sg?.payUnit === "月" && nextGrade?.payUnit === "年" && !licenseWarning;
+  const emp = ev.employee;
   const sug = table ? { raise: table.raise, newSalary: table.newSalary } : rule && current != null ? suggestPay(current, rule.stepChange, yenPerStep) : null;
   const unit = sg?.payUnit ?? ev.employee.paySystem.payUnit;
   const action = decide.bind(null, id);
@@ -137,7 +139,13 @@ export default async function PayPage({ params, searchParams }: { params: Promis
       </div>
 
       {licenseWarning && (licenseWarning.includes("設定されています") || table?.cappedTop) && <p className="error">{licenseWarning}</p>}
-      {table?.cappedTop && <p className="note">20号を超えるため、20号で止めています。昇格(等級の変更)を検討してください。9等級以上は等級変更ごとに面談とレポートによる昇給試験があります。</p>}
+      {table?.cappedTop && <p className="note">20号を超えるため、20号で止めています。昇格(等級の変更)を検討してください。</p>}
+      {toAnnual && (
+        <p className="note">
+          次の等級({nextGrade!.label})は年俸です。年俸への移行は、上役の承認または国家資格(2級以上)で行います。
+          {emp.nationalQual2 ? " この人は国家資格(2級以上)があるため移行できます。" : emp.annualApprovedBy ? ` 承認済み(${emp.annualApprovedBy})。` : " まだ承認も国家資格の登録もありません。社員情報で承認者か国家資格を入れてから等級を変えてください。"}
+        </p>
+      )}
       {table?.cappedBottom && <p className="note">0号を下回るため、0号で止めています。降格を検討する場合は等級を変更してください。</p>}
       {table?.mismatch && <p className="note">期間末日の給与({formatYen(current)})が給料表の{table.fromStep}号の額({formatYen(table.tableOld)})と一致しません。昇降給額は実際の給与との差で計算しています。</p>}
       <form action={action} className="card">

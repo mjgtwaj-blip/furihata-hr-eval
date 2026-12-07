@@ -238,6 +238,24 @@ const sheetUrl = globalThis.sheetUrl;
   await Promise.all([page.waitForURL(/error=/), page.click("button:has-text('保存する')")]);
   const blocked = await page.waitForSelector("text=普通免許がない人は年俸の等級", { timeout: 10000 }).then(() => true, () => false);
   check(blocked, "普通免許なしの人を年俸の等級にはできない");
+  // 月給 → 年俸の等級への移行(上役の承認 または 国家資格2級以上)
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "小林 大輔" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  const annualVal = await page.$$eval("select[name=salaryGradeId] optgroup", (gs) => {
+    const g = gs.find((x) => x.label.startsWith("施工班"));
+    return [...g.querySelectorAll("option")].find((o) => o.textContent.startsWith("施工班 11等級"))?.value;
+  });
+  await page.selectOption("select[name=salaryGradeId]", annualVal);
+  await Promise.all([page.waitForURL(/error=/), page.click("button:has-text('保存する')")]);
+  const needBasis = await page.waitForSelector("text=上役の承認(承認者の名前)か国家資格", { timeout: 10000 }).then(() => true, () => false);
+  check(needBasis, "承認も国家資格もなければ年俸の等級へ移行できない");
+  await page.waitForLoadState("networkidle");
+  await page.selectOption("select[name=salaryGradeId]", annualVal);
+  await page.check("input[name=nationalQual2]");
+  await page.fill("input[name=currentStep]", "0");
+  await Promise.all([page.waitForURL(/saved=1/), page.click("button:has-text('保存する')")]);
+  check(page.url().includes("saved=1"), "国家資格(2級以上)があれば年俸の等級へ移行できる");
   await ctx.close();
 }
 await browser.close();

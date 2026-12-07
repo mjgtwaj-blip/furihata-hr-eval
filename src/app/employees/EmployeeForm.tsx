@@ -2,7 +2,7 @@ import { prisma } from "@/lib/db";
 import { saveEmployee } from "./actions";
 
 type Init = {
-  code?: string; name?: string; birthDate?: string; hireDate?: string; rehireDate?: string | null; retireDate?: string | null; onLeave?: boolean; noLicense?: boolean;
+  code?: string; name?: string; birthDate?: string; hireDate?: string; rehireDate?: string | null; retireDate?: string | null; onLeave?: boolean; noLicense?: boolean; nationalQual2?: boolean; annualApprovedBy?: string | null; annualApprovedAt?: Date | string | null;
   departmentId?: string; jobTypeId?: string; salaryGradeId?: string | null; paySystemId?: string; currentStep?: number | null;
   firstEvaluatorId?: string | null; secondEvaluatorId?: string | null; finalEvaluatorId?: string | null;
 };
@@ -67,6 +67,17 @@ export async function EmployeeForm({ id, init, readOnly }: { id: string | null; 
           <label style={{ display: "flex", gap: 6, color: "inherit" }}>
             <input type="checkbox" name="noLicense" defaultChecked={init.noLicense} disabled={readOnly} /> 普通免許なし(施工班は号数の額から1万円減額)
           </label>
+          <label style={{ display: "flex", gap: 6, color: "inherit" }}>
+            <input type="checkbox" name="nationalQual2" defaultChecked={init.nationalQual2} disabled={readOnly} /> 国家資格(2級以上)あり
+          </label>
+        </div>
+        <div>
+          <label>年俸への移行を承認した上役(国家資格がない場合)</label>
+          <input name="annualApprovedBy" defaultValue={init.annualApprovedBy ?? ""} readOnly={readOnly} placeholder="例: 代表取締役" />
+        </div>
+        <div>
+          <label>承認日</label>
+          <input type="date" name="annualApprovedAt" defaultValue={init.annualApprovedAt ? new Date(init.annualApprovedAt).toISOString().slice(0, 10) : ""} readOnly={readOnly} />
         </div>
         <div><label>1次評価者</label>{sel("firstEvaluatorId", people.map((p) => ({ id: p.id, name: `${p.code} ${p.name}` })), true)}</div>
         <div><label>2次評価者</label>{sel("secondEvaluatorId", people.map((p) => ({ id: p.id, name: `${p.code} ${p.name}` })), true)}</div>

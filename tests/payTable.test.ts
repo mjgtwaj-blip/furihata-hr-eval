@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction, licenseBlocksAnnual } from "@/lib/payTable";
+import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction, licenseBlocksAnnual, annualTransitionError } from "@/lib/payTable";
 
 // 試験用の表 1等級(月給): 260,000円 + 250円/号
 const g1 = { label: "1等級", payUnit: "月", steps: Array.from({ length: 21 }, (_, i) => 260000 + 250 * i) };
@@ -54,5 +54,12 @@ describe("給料表による昇降給", () => {
     expect(licenseBlocksAnnual({ noLicense: true }, g9)).toContain("年俸になれません");
     expect(licenseBlocksAnnual({ noLicense: true }, g1, g1)).toBeNull();
     expect(licenseBlocksAnnual({ noLicense: false }, g1, g9)).toBeNull();
+  });
+  it("月給から年俸の等級への移行は、上役の承認か国家資格(2級以上)が必要", () => {
+    expect(annualTransitionError(g1, g9, { nationalQual2: false })).toContain("上役の承認");
+    expect(annualTransitionError(g1, g9, { nationalQual2: true })).toBeNull();
+    expect(annualTransitionError(g1, g9, { nationalQual2: false, annualApprovedBy: "部長" })).toBeNull();
+    expect(annualTransitionError(g9, g9, { nationalQual2: false })).toBeNull(); // 年俸の中での昇格
+    expect(annualTransitionError(g1, g1, { nationalQual2: false })).toBeNull();
   });
 });

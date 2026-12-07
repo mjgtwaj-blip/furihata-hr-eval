@@ -64,6 +64,20 @@ export function licenseBlocksAnnual(emp: { noLicense: boolean }, grade: { payUni
   return null;
 }
 
+/**
+ * 月給の等級から年俸の等級への移行(昇給試験)の条件: 上役の承認 または 国家資格(2級以上)。
+ * 条件を満たさなければエラー文を返す。月給→年俸の移行でなければ null。
+ */
+export function annualTransitionError(
+  from: { payUnit: string } | null | undefined,
+  to: { payUnit: string; label: string } | null | undefined,
+  basis: { nationalQual2: boolean; annualApprovedBy?: string | null },
+): string | null {
+  if (!from || !to || from.payUnit === "年" || to.payUnit !== "年") return null;
+  if (basis.nationalQual2 || basis.annualApprovedBy?.trim()) return null;
+  return `年俸の等級(${to.label})へ移行するには、上役の承認(承認者の名前)か国家資格(2級以上)が必要です`;
+}
+
 /** 給与額から、給料表のどの号数に当たるかを探す(見つからなければ null)。 */
 export function stepForAmount(grade: GradeLike, amount: number): number | null {
   const i = grade.steps.indexOf(amount);

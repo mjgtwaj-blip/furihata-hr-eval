@@ -99,10 +99,21 @@ const sheetUrl = globalThis.sheetUrl;
   }
   await page.fill("input[name=latterFirst]", "3");
   await page.fill("textarea[name=firstReview]", "着実に成長している");
+  check((await page.locator("#behavior").innerText()).includes("新人判定シート(段階: 一人前)"), "評価シートに段階の行動チェックが出る");
+  await page.check("input[name=bc_1_good_0]");
+  await page.check("input[name=bc_2_bad_1]");
   // 範囲外の点数はエラー
   await Promise.all([page.waitForURL(/saved=1/), page.click("button:has-text('保存する')")]);
   await page.waitForLoadState("networkidle");
+  check((await page.locator("#behavior").innerText()).includes("良い行動 1 件 / 悪い行動 1 件"), "行動チェックを保存できる");
   check(await submit(page, "1次評価を提出する") === "ok", "1次評価を提出");
+  // 上司が担当の社員の段階を決める
+  await page.goto(BASE + "/levels");
+  const lv = await page.locator("main").innerText();
+  check(lv.includes("加藤 誠") && !lv.includes("山本 直樹"), "段階の設定画面に担当の社員だけが出る");
+  await page.selectOption("select[aria-label='加藤 誠の段階']", "SENIOR");
+  await Promise.all([page.waitForURL(/saved=/), page.click("button:has-text('保存する')")]);
+  check(await page.waitForSelector("text=1名を変更", { timeout: 10000 }).then(() => true, () => false), "段階を保存できる");
   const r = await page.goto(sheetUrl + "/pay");
   check((await page.content()).includes("人事・経営のみ"), "評価者(人事でない)は給与を見られない");
   await ctx.close();
@@ -173,6 +184,89 @@ const sheetUrl = globalThis.sheetUrl;
   check(!(await page.content()).match(/"oldSalary":\s*"?\d/), "変更履歴に金額が残らない");
   const tpl = await page.request.get(BASE + "/employees/import/template");
   check(tpl.status() === 200, "取り込みひな形をダウンロードできる");
+
+  // PDF 出力
+  const pdf = await page.request.get(sheetUrl + "/export?format=pdf");
+  const pdfBody = await pdf.body();
+  check(pdf.status() === 200 && pdfBody.subarray(0, 4).toString() === "%PDF", "人事はPDFを出力できる");
+  fs.writeFileSync(OUT + "/export.pdf", pdfBody);
+
+  // 過去の評価シートの取り込み(改定案 = 今出力したExcel、旧様式 = テンプレートに記入したもの)
+  const ExcelJS = (await import("exceljs")).default;
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.readFile("templates/evaluation_sheet_old.xlsx");
+  const ws = wb.getWorksheet("人事評価");
+  ws.getCell("F3").value = "高橋 次郎";
+  for (let r = 11; r <= 17; r++) { ws.getCell(`C${r}`).value = `項目${r - 10}`; ws.getCell(`V${r}`).value = 7; ws.getCell(`X${r}`).value = 8; }
+  ws.getCell("B22").value = "報告を早めに";
+  ws.getCell("I22").value = "後輩の指導が丁寧";
+  ws.getCell("X22").value = 15;
+  ws.getCell("S28").value = "Ａ+";
+  await wb.xlsx.writeFile(OUT + "/old_sheet.xlsx");
+  const files = [OUT + "/export.xlsx", OUT + "/old_sheet.xlsx"];
+  await page.goto(BASE + "/periods/import");
+  await page.fill("input[name=fiscalYear]", "2023");
+  await page.setInputFiles("input[name=files]", files);
+  await page.click("button:has-text('確認する')");
+  await page.waitForSelector("text=ファイルを読み込みました");
+  check((await page.locator("main").innerText()).includes("登録できるもの2件"), "過去シート2件(改定案・旧様式)を確認できる");
+  await page.setInputFiles("input[name=files]", files);
+  await page.click("button:has-text('登録する')");
+  await page.waitForSelector("text=登録しました");
+  const imp = await page.locator("main").innerText();
+  log("import:", imp.slice(0, 300).replace(/\n/g, " "));
+  check(imp.includes("登録しました: 2件"), "過去シートを登録できる");
+  check(await page.inputValue("input[name=fiscalYear]") === "2023", "登録後も年度の入力が残る");
+  await page.screenshot({ path: OUT + "/07_past_import.png", fullPage: true });
+  await page.click("text=取り込んだ期間を開く");
+  await page.waitForLoadState("networkidle");
+  check((await page.locator("main").innerText()).includes("令和5年度上半期"), "指定した年度(令和5年度上期)に登録される");
+  const oldLink = page.locator("tr", { hasText: "高橋 次郎" }).locator("a").first();
+  await Promise.all([page.waitForURL(/\/evaluations\//), oldLink.click()]);
+  const oldExp = await page.request.get(page.url() + "/export");
+  check(oldExp.status() === 200, "旧様式のシートもExcelで出力できる");
+  fs.writeFileSync(OUT + "/old_export.xlsx", await oldExp.body());
+
+  // グラフ
+  await page.goto(BASE + "/reports");
+  const rep = await page.locator("main").innerText();
+  check(rep.includes("評価ランクの分布") && rep.includes("全社の平均点の推移"), "グラフ画面が出る");
+  await page.screenshot({ path: OUT + "/08_reports.png", fullPage: true });
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "加藤 誠" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  check((await page.locator("main").innerText()).includes("合計点(最終)の推移"), "社員ごとの点数の推移が出る");
+  await page.locator("figure.chart").last().screenshot({ path: OUT + "/09_employee_trend.png" });
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "井上 拓海" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  const lic = await page.locator("main").innerText();
+  check(lic.includes("普通免許なしのため表の額から10,000円減額") && !lic.includes("現給与と一致しません"), "普通免許なしの人は給料表の額から1万円減額して表示");
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "鈴木 一郎" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  await page.check("input[name=noLicense]");
+  await Promise.all([page.waitForURL(/error=/), page.click("button:has-text('保存する')")]);
+  const blocked = await page.waitForSelector("text=普通免許がない人は年俸の等級", { timeout: 10000 }).then(() => true, () => false);
+  check(blocked, "普通免許なしの人を年俸の等級にはできない");
+  // 月給 → 年俸の等級への移行(上役の承認 または 国家資格2級以上)
+  await page.goto(BASE + "/employees");
+  await Promise.all([page.waitForURL(/\/employees\/.+/), page.locator("a", { hasText: "小林 大輔" }).first().click()]);
+  await page.waitForLoadState("networkidle");
+  const annualVal = await page.$$eval("select[name=salaryGradeId] optgroup", (gs) => {
+    const g = gs.find((x) => x.label.startsWith("施工班"));
+    return [...g.querySelectorAll("option")].find((o) => o.textContent.startsWith("施工班 11等級"))?.value;
+  });
+  await page.selectOption("select[name=salaryGradeId]", annualVal);
+  await Promise.all([page.waitForURL(/error=/), page.click("button:has-text('保存する')")]);
+  const needBasis = await page.waitForSelector("text=上役の承認(承認者の名前)か国家資格", { timeout: 10000 }).then(() => true, () => false);
+  check(needBasis, "承認も国家資格もなければ年俸の等級へ移行できない");
+  await page.waitForLoadState("networkidle");
+  await page.selectOption("select[name=salaryGradeId]", annualVal);
+  await page.check("input[name=nationalQual2]");
+  await page.fill("input[name=currentStep]", "0");
+  await Promise.all([page.waitForURL(/saved=1/), page.click("button:has-text('保存する')")]);
+  check(page.url().includes("saved=1"), "国家資格(2級以上)があれば年俸の等級へ移行できる");
   await ctx.close();
 }
 await browser.close();

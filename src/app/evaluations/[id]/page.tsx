@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { checklistFor, normalizeChecks, countChecks } from "@/lib/behavior";
+import type { CareerLevel } from "@prisma/client";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
@@ -40,7 +42,10 @@ export default async function EvaluationPage({ params, searchParams }: { params:
   const isMulti = set.latterType === "MULTI_RATER";
   const raterOnly = a.isRater && !a.isSelf && !a.isFirst && !a.isSecond && !a.isFinal && !a.isHR && !a.isExec;
   const seeOthers = a.canSeeEvaluatorScores;
-  const anyEdit = ed.selectItems || ed.goal || ed.mid || ed.self || ed.first || ed.second || ed.final || ed.rater;
+  const behaviorItems = checklistFor((ev.header as unknown as EvalHeader).careerLevelCode as CareerLevel | undefined);
+  const bc = normalizeChecks(behaviorItems, ev.behaviorChecks);
+  const bcCount = countChecks(bc);
+  const anyEdit = ed.selectItems || ed.goal || ed.mid || ed.self || ed.first || ed.second || ed.final || ed.rater || ed.behavior;
   const save = saveEvaluation.bind(null, ev.id);
   const move = changeStatus.bind(null, ev.id);
   const myRater = u.employeeId ? ev.raterScores.filter((r) => r.raterId === u.employeeId) : [];
@@ -79,10 +84,14 @@ export default async function EvaluationPage({ params, searchParams }: { params:
           <dt>評価期間</dt><dd>{toWareki(ev.period.startDate)}〜{toWareki(ev.period.endDate)}</dd>
           <dt>審査期間</dt><dd>{ev.period.reviewStart ? `${toWareki(ev.period.reviewStart)}〜${toWareki(ev.period.reviewEnd)}` : "-"}</dd>
           <dt>様式</dt><dd>{set.name}</dd>
+          {h.careerLevel && <><dt>新人判定の段階</dt><dd>{h.careerLevel}</dd></>}
         </dl>
         {!raterOnly && (
           <p style={{ marginBottom: 0 }}>
-            {(seeOthers || ev.status === "FINALIZED") && <a className="btn secondary" href={`/evaluations/${ev.id}/export`}>Excelで出力(現行様式)</a>}{" "}
+            {(seeOthers || ev.status === "FINALIZED") && <>
+                <a className="btn secondary" href={`/evaluations/${ev.id}/export`}>Excelで出力(現行様式)</a>{" "}
+                <a className="btn secondary" href={`/evaluations/${ev.id}/export?format=pdf`}>PDFで出力</a>
+              </>}{" "}
             {a.canSeePay && <Link className="btn secondary" href={`/evaluations/${ev.id}/pay`}>昇降給の決定</Link>}
           </p>
         )}
@@ -191,6 +200,37 @@ export default async function EvaluationPage({ params, searchParams }: { params:
               </>
             )}
           </>
+        )}
+
+        {!raterOnly && seeOthers && behaviorItems.length > 0 && (
+          <div className="card" id="behavior" style={{ marginTop: 16 }}>
+            <h2 style={{ marginTop: 0 }}>新人判定シート(段階: {h.careerLevel})</h2>
+            <p className="muted">当てはまる行動にチェックします。給与・点数には反映しません。良い行動 {bcCount.good} 件 / 悪い行動 {bcCount.bad} 件</p>
+            {ed.behavior && <input type="hidden" name="bc_present" value="1" />}
+            {behaviorItems.map((it) => (
+              <div key={it.no} style={{ marginBottom: 10 }}>
+                <strong>№{it.no} {it.name}</strong>
+                <div className="grid2">
+                  <div>
+                    <div className="muted">良い行動</div>
+                    {it.good.map((t, i) => (
+                      <label key={i} style={{ display: "flex", gap: 6, color: "inherit", alignItems: "flex-start" }}>
+                        <input type="checkbox" name={`bc_${it.no}_good_${i}`} defaultChecked={bc[String(it.no)]?.good[i]} disabled={!ed.behavior} /> {t}
+                      </label>
+                    ))}
+                  </div>
+                  <div>
+                    <div className="muted">悪い行動</div>
+                    {it.bad.map((t, i) => (
+                      <label key={i} style={{ display: "flex", gap: 6, color: "inherit", alignItems: "flex-start" }}>
+                        <input type="checkbox" name={`bc_${it.no}_bad_${i}`} defaultChecked={bc[String(it.no)]?.bad[i]} disabled={!ed.behavior} /> {t}
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
         )}
 
         {ed.rater && u.employeeId !== ev.employeeId && isMulti && (

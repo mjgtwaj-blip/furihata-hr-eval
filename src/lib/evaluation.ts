@@ -1,4 +1,5 @@
 // 評価シートの作成・集計・権限判定
+import { CAREER_LEVEL_LABEL } from "./behavior";
 import type { EvalStatus, Evaluation, ItemSet, EvaluationItem, MultiRaterScore } from "@prisma/client";
 import { prisma } from "./db";
 import { competencySubtotal, latterSubtotal, rankFor, type Stage } from "./calc";
@@ -31,6 +32,8 @@ export type EvalHeader = {
   secondEvaluator: string;
   finalEvaluator: string;
   asOf: string;
+  careerLevel?: string; // 新人判定の段階(作成時点の表示名)
+  careerLevelCode?: string; // 同じ段階のコード(NEWCOMER など)
 };
 
 /** 期間の対象者全員の評価シートを作る(既にあるものは作らない)。 */
@@ -50,6 +53,10 @@ export async function generateEvaluations(periodId: string) {
     }
     if (!e.firstEvaluatorId && !e.finalEvaluatorId) {
       skipped.push({ name: e.name, reason: "評価者が未設定" });
+      continue;
+    }
+    if (!e.careerLevel) {
+      skipped.push({ name: e.name, reason: "新人判定の段階が未設定(上司が「段階の設定」で決めてください)" });
       continue;
     }
     const exists = await prisma.evaluation.findUnique({ where: { periodId_employeeId: { periodId, employeeId: e.id } } });
@@ -75,6 +82,8 @@ export async function generateEvaluations(periodId: string) {
       secondEvaluator: e.secondEvaluator?.name ?? "",
       finalEvaluator: e.finalEvaluator?.name ?? "",
       asOf: end,
+      careerLevel: CAREER_LEVEL_LABEL[e.careerLevel],
+      careerLevelCode: e.careerLevel,
     };
     await prisma.evaluation.create({
       data: {
@@ -104,7 +113,7 @@ export type Totals = {
 const STAGES: Stage[] = ["self", "first", "second", "final"];
 
 export function computeTotals(ev: Evaluation & { items: EvaluationItem[]; raterScores: MultiRaterScore[] }, set: ItemSet): Totals {
-  const raterScores = perRaterAverages(ev.raterScores);
+  const raterScores = ev.raterScores.length ? perRaterAverages(ev.raterScores) : (ev.importedRaterScores ?? []);
   const comp = {} as Record<Stage, number>;
   const latter = {} as Record<Stage, number>;
   const total = {} as Record<Stage, number>;
@@ -182,6 +191,8 @@ export function editable(a: Access, status: EvalStatus) {
     second: a.isSecond && status === "FIRST_DONE",
     final: a.isFinal && status === "SECOND_DONE",
     rater: a.isRater && open,
+    // 新人判定の行動チェック: 評価者が自分の番のとき、人事は確定まで
+    behavior: (a.isFirst && status === "SELF_DONE") || (a.isSecond && status === "FIRST_DONE") || (a.isFinal && status === "SECOND_DONE") || (a.isHR && open),
   };
 }
 

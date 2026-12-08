@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
 import { encrypt, encNum } from "@/lib/crypto";
 import { audit, mask } from "@/lib/audit";
+import { annualTransitionError } from "@/lib/payTable";
 
 const s = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const dateOrNull = (v: string) => (v ? new Date(v) : null);
@@ -35,7 +36,18 @@ export async function saveEmployee(id: string | null, f: FormData) {
   const stepRaw = s(f, "currentStep");
   if (stepRaw && !(Number.isInteger(Number(stepRaw)) && Number(stepRaw) >= 0 && Number(stepRaw) <= 20)) errors.push("号数(0〜20)");
   if (errors.length) redirect(`/employees/${id ?? "new"}?error=${encodeURIComponent("未入力: " + errors.join("、"))}`);
+  if (f.get("noLicense") === "on") {
+    const g = await prisma.salaryGrade.findUnique({ where: { id: s(f, "salaryGradeId") } });
+    if (g?.payUnit === "年") redirect(`/employees/${id ?? "new"}?error=${encodeURIComponent(`普通免許がない人は年俸の等級(${g.label})にできません`)}`);
+  }
+  if (id) {
+    const before = await prisma.employee.findUnique({ where: { id }, include: { salaryGrade: true } });
+    const to = await prisma.salaryGrade.findUnique({ where: { id: s(f, "salaryGradeId") } });
+    const err = annualTransitionError(before?.salaryGrade, to, { nationalQual2: f.get("nationalQual2") === "on", annualApprovedBy: s(f, "annualApprovedBy") });
+    if (err) redirect(`/employees/${id}?error=${encodeURIComponent(err)}`);
+  }
   const step = s(f, "currentStep");
+  const approver = s(f, "annualApprovedBy") || null;
   const data = {
     code: s(f, "code"),
     name: s(f, "name"),
@@ -44,6 +56,10 @@ export async function saveEmployee(id: string | null, f: FormData) {
     rehireDate: dateOrNull(s(f, "rehireDate")),
     retireDate: dateOrNull(s(f, "retireDate")),
     onLeave: f.get("onLeave") === "on",
+    noLicense: f.get("noLicense") === "on",
+    nationalQual2: f.get("nationalQual2") === "on",
+    annualApprovedBy: approver,
+    annualApprovedAt: approver ? dateOrNull(s(f, "annualApprovedAt")) ?? new Date(new Date().toISOString().slice(0, 10)) : null,
     departmentId: s(f, "departmentId"),
     jobTypeId: s(f, "jobTypeId"),
     salaryGradeId: s(f, "salaryGradeId"),

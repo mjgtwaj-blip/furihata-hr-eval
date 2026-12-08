@@ -6,12 +6,12 @@ import ExcelJS from "exceljs";
 import { writeFileSync } from "node:fs";
 
 // 取り込むシートと、アプリ上の表の名前・適用対象(仮置き)
-const SHEETS: { sheet: string; name: string; scope: string; effectiveFrom: string; status: "ACTIVE" | "RETIRED"; note?: string; relabel?: Record<number, string> }[] = [
+const SHEETS: { sheet: string; name: string; scope: string; effectiveFrom: string; status: "ACTIVE" | "RETIRED"; note?: string; noLicenseDeduction?: number; relabel?: Record<number, string> }[] = [
 // 全社の表(R5.11 一覧・改定給料表一覧)は不採用(2026-12 確認)
   { sheet: "R8.5月事務給料改定案", name: "事務 給料表(R8.5改定案)", scope: "事務", effectiveFrom: "2026-05-01", status: "ACTIVE" },
   { sheet: "R8.5月広報用", name: "広報 給料表(R8.5)", scope: "広報", effectiveFrom: "2026-05-01", status: "ACTIVE", note: "事務と同じ金額。広報の給料は別に考える予定" },
   // 施工班の表は 19等級の後が「18〜22等級」と書かれているため、20〜24等級と読み替えている(確認済み)
-  { sheet: "R8.4月施工班用", name: "施工班 給料表(R8.4)", scope: "施工班", effectiveFrom: "2026-04-01", status: "ACTIVE", relabel: { 23: "20等級", 24: "21等級", 25: "22等級", 26: "23等級", 27: "24等級" } },
+  { sheet: "R8.4月施工班用", name: "施工班 給料表(R8.4)", scope: "施工班", effectiveFrom: "2026-04-01", status: "ACTIVE", noLicenseDeduction: 10000, relabel: { 23: "20等級", 24: "21等級", 25: "22等級", 26: "23等級", 27: "24等級" } },
   { sheet: "R6.11営業", name: "営業 給料表(R6.11)", scope: "営業", effectiveFrom: "2024-11-01", status: "ACTIVE" },
   { sheet: "R6.9情報化施工部", name: "情報化施工部 給料表(R6.9)", scope: "情報化施工部", effectiveFrom: "2024-09-01", status: "ACTIVE" },
 ];
@@ -53,7 +53,7 @@ async function main() {
       }
       grades.push({ label, payUnit: steps[0] >= 1_000_000 ? "年" : "月", steps });
     }
-    tables.push({ name: def.name, scope: def.scope, effectiveFrom: def.effectiveFrom, status: def.status, note: def.note ?? null, sheet: def.sheet, grades });
+    tables.push({ name: def.name, scope: def.scope, effectiveFrom: def.effectiveFrom, status: def.status, note: def.note ?? null, noLicenseDeduction: def.noLicenseDeduction ?? null, sheet: def.sheet, grades });
     console.log(`${def.sheet}: ${grades.length}等級 × 21号`);
   }
   writeFileSync(out, JSON.stringify(tables, null, 1));

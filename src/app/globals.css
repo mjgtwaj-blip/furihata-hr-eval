@@ -54,3 +54,5 @@ button:disabled { opacity: .5; cursor: not-allowed; }
   th, td { font-size: 13px; padding: 4px 6px; }
   .hide-sm { display: none; }
 }
+.chart { margin: 0 0 8px; }
+.chart figcaption { font-weight: 600; margin-bottom: 4px; }

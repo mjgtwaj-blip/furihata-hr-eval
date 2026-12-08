@@ -1,24 +1,21 @@
-// 現行様式(年俸制・月給制シート改定案)をテンプレートに、評価シートを Excel で出力する。
+// 現行様式(改定案・旧様式)をテンプレートに、評価シートを Excel で出力する。
 import ExcelJS from "exceljs";
-import path from "node:path";
+import { layoutFor, SCORE_COLS } from "./sheetLayout";
 import { prisma } from "./db";
 import { computeTotals, type EvalHeader } from "./evaluation";
 import { formatStep } from "./calc";
 import { toWareki } from "./dates";
 import { decNum } from "./crypto";
 
-const TEMPLATE = path.join(process.cwd(), "templates", "evaluation_sheet.xlsx");
-
-export async function buildEvaluationWorkbook(evaluationId: string, opts: { includePay: boolean }) {
+export async function buildEvaluationWorkbook(evaluationId: string, opts: { includePay: boolean; mainSheetOnly?: boolean }) {
   const ev = await prisma.evaluation.findUniqueOrThrow({
     where: { id: evaluationId },
     include: { period: true, itemSet: true, items: { orderBy: { order: "asc" } }, latterItems: { orderBy: { order: "asc" } }, raterScores: true, payDecision: true },
   });
-  if (ev.itemSet.latterType !== "MULTI_RATER" || ev.itemSet.compItemCount > 8) {
-    throw new Error("この様式(旧様式)の Excel 出力は第2段階で対応します");
-  }
+  const L = layoutFor(ev.itemSet.latterType);
+  if (ev.items.length > L.itemRows.length) throw new Error("項目数が様式の行数を超えています");
   const wb = new ExcelJS.Workbook();
-  await wb.xlsx.readFile(TEMPLATE);
+  await wb.xlsx.readFile(L.template);
   const ws = wb.getWorksheet("人事評価");
   if (!ws) throw new Error("テンプレートに「人事評価」シートがありません");
   const h = ev.header as unknown as EvalHeader;
@@ -40,9 +37,9 @@ export async function buildEvaluationWorkbook(evaluationId: string, opts: { incl
   set("F7", `${toWareki(ev.period.startDate)}〜${toWareki(ev.period.endDate)}`);
   set("H7", ev.period.reviewStart ? `${toWareki(ev.period.reviewStart)}〜${toWareki(ev.period.reviewEnd)}` : "");
 
-  // コンピテンシー(11〜18行)
+  // コンピテンシー
   ev.items.forEach((it, i) => {
-    const r = 11 + i;
+    const r = L.itemRows[i];
     set(`B${r}`, it.categoryName ?? "");
     set(`C${r}`, it.itemName ? it.itemName : "");
     set(`D${r}`, it.itemDetail ?? "");
@@ -51,51 +48,75 @@ export async function buildEvaluationWorkbook(evaluationId: string, opts: { incl
     set(`K${r}`, it.midSelfComment ?? "");
     set(`O${r}`, it.selfText ?? "");
     set(`R${r}`, it.firstText ?? "");
-    set(`U${r}`, it.scoreSelf);
-    set(`V${r}`, it.scoreFirst);
-    set(`W${r}`, it.scoreSecond);
-    set(`X${r}`, it.scoreFinal);
+    set(`${SCORE_COLS.self}${r}`, it.scoreSelf);
+    set(`${SCORE_COLS.first}${r}`, it.scoreFirst);
+    set(`${SCORE_COLS.second}${r}`, it.scoreSecond);
+    set(`${SCORE_COLS.final}${r}`, it.scoreFinal);
   });
-  const actions = ev.items.filter((i) => i.actionForGoal).map((i) => `${i.order}. ${i.actionForGoal}`);
-  if (actions.length) set("Z17", actions.join("\n"));
+  const first = L.itemRows[0];
+  const last = L.itemRows[L.itemRows.length - 1];
   const sum = (k: "scoreSelf" | "scoreFirst" | "scoreSecond" | "scoreFinal") => ev.items.reduce((a, b) => a + (b[k] ?? 0), 0);
-  set("U19", { formula: "SUM(U11:U18)", result: sum("scoreSelf") });
-  set("V19", { formula: "SUM(V11:V18)", result: sum("scoreFirst") });
-  set("W19", { formula: "SUM(W11:W18)", result: sum("scoreSecond") });
-  set("X19", { formula: "SUM(X11:X18)", result: sum("scoreFinal") });
-  set("Y19", t.comp.final);
+  set(`U${L.sumRow}`, { formula: `SUM(U${first}:U${last})`, result: sum("scoreSelf") });
+  set(`V${L.sumRow}`, { formula: `SUM(V${first}:V${last})`, result: sum("scoreFirst") });
+  set(`W${L.sumRow}`, { formula: `SUM(W${first}:W${last})`, result: sum("scoreSecond") });
+  set(`X${L.sumRow}`, { formula: `SUM(X${first}:X${last})`, result: sum("scoreFinal") });
+  set(L.compConverted, t.comp.final);
 
-  // 後半(23〜24行): 多面評価者の点数は E〜I 列(最大5人)
-  const raterIds = [...new Set(ev.raterScores.map((r) => r.raterId))].slice(0, 5);
-  ev.latterItems.slice(0, 2).forEach((li, i) => {
-    const r = 23 + i;
-    raterIds.forEach((rid, j) => {
-      const s = ev.raterScores.find((x) => x.raterId === rid && x.latterOrder === li.order);
-      set(`${"EFGHI"[j]}${r}`, s?.score ?? null);
-    });
-  });
-  set("J23", { formula: "AVERAGE(E23:I24)", result: t.raterAverage ?? 0 });
-  set("L23", ev.latterFirst);
-  set("P23", ev.latterSecond);
-  set("T23", ev.latterFinal);
-  set("Z23", t.latter.final);
   const comments = (k: "firstComment" | "secondComment" | "finalComment") =>
     ev.latterItems.filter((l) => l[k]).map((l) => `【${l.label}】${l[k]}`).join("\n");
-  set("E26", [ev.firstReview, comments("firstComment")].filter(Boolean).join("\n"));
-  set("J26", [ev.secondReview, comments("secondComment")].filter(Boolean).join("\n"));
-  set("B26", [ev.finalReview, comments("finalComment")].filter(Boolean).join("\n"));
+
+  if (L.kind === "MULTI_RATER") {
+    const actions = ev.items.filter((i) => i.actionForGoal).map((i) => `${i.order}. ${i.actionForGoal}`);
+    if (actions.length) set("Z17", actions.join("\n"));
+    // 多面評価者の点数(最大5人)。過去の取り込み分は評価者不明のため順に並べる
+    const raterIds = [...new Set(ev.raterScores.map((r) => r.raterId))].slice(0, L.raterCols!.length);
+    ev.latterItems.slice(0, L.latterRows.length).forEach((li, i) => {
+      const r = L.latterRows[i];
+      raterIds.forEach((rid, j) => {
+        const s = ev.raterScores.find((x) => x.raterId === rid && x.latterOrder === li.order);
+        set(`${L.raterCols![j]}${r}`, s?.score ?? null);
+      });
+    });
+    if (!raterIds.length) ev.importedRaterScores.slice(0, L.raterCols!.length).forEach((v, j) => set(`${L.raterCols![j]}${L.latterRows[0]}`, v));
+    set(L.raterAverage!, { formula: `AVERAGE(E${L.latterRows[0]}:I${L.latterRows[L.latterRows.length - 1]})`, result: t.raterAverage ?? 0 });
+    set(L.latterFirst!, ev.latterFirst);
+    set(L.latterSecond!, ev.latterSecond);
+    set(L.latterFinal!, ev.latterFinal);
+  } else {
+    // 総合コメント評価: 直してほしい点 / 良かった点 と、自己・1次・2次・最終の点数(20点満点)
+    const [badCol, goodCol] = L.latterTextCols!;
+    const r0 = L.latterRows[0];
+    set(`${badCol}${r0}`, ev.latterItems.find((l) => l.order === 1)?.text ?? "");
+    set(`${goodCol}${r0}`, ev.latterItems.find((l) => l.order === 2)?.text ?? "");
+    set(`U${r0}`, ev.latterSelf);
+    set(`V${r0}`, ev.latterFirst);
+    set(`W${r0}`, ev.latterSecond);
+    set(`X${r0}`, ev.latterFinal);
+    const sumRow = L.latterRows[L.latterRows.length - 1] + 1;
+    for (const [c, v] of [["U", ev.latterSelf], ["V", ev.latterFirst], ["W", ev.latterSecond], ["X", ev.latterFinal]] as const) {
+      set(`${c}${sumRow}`, { formula: `SUM(${c}${r0}:${c}${sumRow - 1})`, result: v ?? 0 });
+    }
+  }
+  set(L.latterTotal, t.latter.final);
+  set(L.review.first, [ev.firstReview, comments("firstComment")].filter(Boolean).join("\n"));
+  set(L.review.second, [ev.secondReview, comments("secondComment")].filter(Boolean).join("\n"));
+  set(L.review.final, [ev.finalReview, comments("finalComment")].filter(Boolean).join("\n"));
 
   // 合計・ランク・昇降給
-  set("Y26", t.total.final);
-  set("S27", ev.finalRank ?? ev.autoRank ?? "");
+  set(L.total, t.total.final);
+  set(L.rank, ev.finalRank ?? ev.autoRank ?? "");
   if (opts.includePay && ev.payDecision) {
     const p = ev.payDecision;
-    set("V27", decNum(p.oldSalary));
-    set("V28", decNum(p.raiseAmount));
-    set("S29", formatStep(p.decidedStepChange ?? p.suggestedStepChange));
-    set("V30", decNum(p.newSalary));
+    set(L.pay.old, decNum(p.oldSalary));
+    set(L.pay.raise, decNum(p.raiseAmount));
+    set(L.pay.step, formatStep(p.decidedStepChange ?? p.suggestedStepChange));
+    set(L.pay.new, decNum(p.newSalary));
   }
 
+  if (opts.mainSheetOnly) {
+    // PDF用: 評価シート本体だけにする(コンピテンシー一覧のシートは印刷しない)
+    for (const other of wb.worksheets.filter((w) => w.id !== ws.id)) wb.removeWorksheet(other.id);
+  }
   wb.calcProperties.fullCalcOnLoad = true;
   const buf = await wb.xlsx.writeBuffer();
   const fileName = `人事評価_${ev.period.fiscalYear}${ev.period.half === "FIRST" ? "上期" : "下期"}_${h.code}_${h.name.replace(/\s/g, "")}.xlsx`;

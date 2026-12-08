@@ -14,6 +14,10 @@ export default async function PeriodsPage() {
   return (
     <>
       <h1>評価期間・進捗</h1>
+      <p>
+        <Link className="btn secondary" href="/reports">グラフで見る</Link>{" "}
+        {u.isHR && <Link className="btn secondary" href="/periods/import">過去の評価シートを取り込む</Link>}
+      </p>
       <div className="table-wrap">
         <table>
           <thead><tr><th>期</th><th>評価期間</th><th className="num">シート数</th><th className="num">確定</th><th>状態</th></tr></thead>

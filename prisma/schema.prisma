@@ -106,6 +106,13 @@ model Employee {
   rehireDate  DateTime?  @db.Date
   retireDate  DateTime?  @db.Date
   onLeave     Boolean    @default(false) // 休職中
+  nationalQual2    Boolean   @default(false) // 国家資格(2級以上)あり。年俸の等級へ移行できる
+  annualApprovedBy String? // 年俸の等級への移行を承認した上役(国家資格がない場合)
+  annualApprovedAt DateTime? @db.Date
+  careerLevel      CareerLevel? // 新人判定の段階。評価シートを作る前に上司が決める
+  careerLevelSetBy String? // 段階を決めた人(表示名)
+  careerLevelSetAt DateTime?
+  noLicense   Boolean    @default(false) // 免許未取得(給料表に減額の定めがあれば号数の額から差し引く)
   departmentId String
   department  Department @relation(fields: [departmentId], references: [id])
   jobTypeId   String
@@ -170,6 +177,7 @@ model SalaryTable {
   scope         String // 全社 / 事務 / 広報 / 施工班 / 営業 / 情報化施工部
   effectiveFrom DateTime      @db.Date
   status        ItemSetStatus @default(ACTIVE)
+  noLicenseDeduction Int? // 免許未取得者の減額(円)。null = 減額なし
   note          String?
   sourceSheet   String? // 取り込み元のシート名
   grades        SalaryGrade[]
@@ -309,6 +317,12 @@ model Evaluation {
   finalizedByUserId String?
   finalizedAt       DateTime?
 
+  // 過去データの取り込み(多面評価者が誰かは分からないので点数だけ持つ)
+  // 新人判定シートの行動チェック { "1": { "good": [true,false,true], "bad": [false,false,false] }, ... }
+  behaviorChecks Json?
+  importedRaterScores Int[]   @default([])
+  importedFrom        String? // 取り込んだファイル名
+
   items       EvaluationItem[]
   latterItems LatterItem[]
   raterScores MultiRaterScore[]
@@ -420,4 +434,10 @@ model AuditLog {
   action      String
   before      Json?
   after       Json?
+}
+
+enum CareerLevel {
+  NEWCOMER // 新人
+  REGULAR // 一人前
+  SENIOR // 親方・GM以上
 }

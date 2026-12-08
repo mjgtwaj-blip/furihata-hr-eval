@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { LineChart } from "@/components/Charts";
+import { licenseDeduction, licenseBlocksAnnual } from "@/lib/payTable";
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
@@ -40,6 +42,12 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
   const currentSalaryRow = e.salaries.find((x) => toISODate(x.effectiveFrom) <= asOf);
   const currentSalary = currentSalaryRow ? Number(decrypt(currentSalaryRow.amount)) : null;
   const addDep = addDependent.bind(null, e.id);
+  const deduction = licenseDeduction(e, e.salaryGrade?.table, e.salaryGrade);
+  const licenseWarning = licenseBlocksAnnual(e, e.salaryGrade);
+  const trend = [...e.evaluations]
+    .filter((ev) => ev.status === "FINALIZED")
+    .reverse()
+    .map((ev) => ({ label: `${fiscalYearLabel(ev.period.fiscalYear)}${halfLabel(ev.period.half)}`, value: ev.totalScore, note: ev.finalRank ?? ev.autoRank ?? undefined }));
 
   return (
     <>
@@ -47,6 +55,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
       <h1>{e.name}({e.code})</h1>
       {sp.saved && <p className="ok">保存しました。</p>}
       {sp.error && <p className="error">{sp.error}</p>}
+      {licenseWarning && <p className="error">{licenseWarning}</p>}
 
       <div className="card">
         <h2 style={{ marginTop: 0 }}>自動項目({toWareki(asOf)} 時点)</h2>
@@ -66,8 +75,9 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             {e.salaryGrade ? (
               <>
                 {e.salaryGrade.table.name} {e.salaryGrade.label} {e.currentStep ?? "-"}号
-                {e.currentStep != null && <> = {formatYen(e.salaryGrade.steps[e.currentStep])}/{e.salaryGrade.payUnit}</>}
-                {e.currentStep != null && currentSalary != null && currentSalary !== e.salaryGrade.steps[e.currentStep] && (
+                {e.currentStep != null && <> = {formatYen(e.salaryGrade.steps[e.currentStep] - deduction)}/{e.salaryGrade.payUnit}</>}
+                {deduction > 0 && <span className="muted">(普通免許なしのため表の額から{formatYen(deduction)}減額)</span>}
+                {e.currentStep != null && currentSalary != null && currentSalary !== e.salaryGrade.steps[e.currentStep] - deduction && (
                   <span className="badge warn">現給与と一致しません</span>
                 )}
               </>
@@ -172,6 +182,7 @@ export default async function EmployeeDetail({ params, searchParams }: { params:
             ))}
           </tbody>
         </table>
+        {trend.length > 0 && <LineChart title="合計点(最終)の推移(確定分)" data={trend} max={100} unit="点" />}
       </div>
     </>
   );

@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { requireConsentedUser } from "@/lib/consent";
 import { decNum, decrypt, encNum } from "@/lib/crypto";
 import { rankFor, suggestPay, formatStep, formatYen } from "@/lib/calc";
-import { suggestFromTable, stepForAmount } from "@/lib/payTable";
+import { suggestFromTable, stepForAmount, withDeduction, licenseDeduction, licenseBlocksAnnual } from "@/lib/payTable";
 import { getRankRules } from "@/lib/settings";
 import { audit } from "@/lib/audit";
 import { STATUS_LABEL, type EvalHeader } from "@/lib/evaluation";
@@ -24,10 +24,14 @@ async function loadBasis(evaluationId: string) {
   const rank = ev.finalRank ?? ev.autoRank;
   const rule = rank ? rules.find((r) => r.rank === rank) ?? null : ev.totalScore != null ? rankFor(ev.totalScore, rules) : null;
   const current = base ? Number(decrypt(base.amount)) : null;
-  const sg = ev.employee.salaryGrade;
+  const g0 = ev.employee.salaryGrade;
+  const deduction = licenseDeduction(ev.employee, g0?.table, g0);
+  const nextGrade = g0 ? await prisma.salaryGrade.findFirst({ where: { tableId: g0.tableId, order: g0.order + 1 } }) : null;
+  const licenseWarning = licenseBlocksAnnual(ev.employee, g0, nextGrade);
+  const sg = ev.employee.salaryGrade ? withDeduction(ev.employee.salaryGrade, deduction) : null;
   // 号数: 給与履歴の号数 → 給料表で金額が一致する号数 → 社員マスタの号数 の順に使う
   const baseStep = base?.step ?? (sg && current != null ? stepForAmount(sg, current) : null) ?? ev.employee.currentStep;
-  return { ev, rule, current, baseStep };
+  return { ev, rule, current, baseStep, sg, deduction, licenseWarning, nextGrade };
 }
 
 async function decide(evaluationId: string, formData: FormData) {
@@ -48,7 +52,7 @@ async function decide(evaluationId: string, formData: FormData) {
   const raise = num("raiseAmount");
   if (oldSalary == null || step == null || raise == null) redirect(`/evaluations/${evaluationId}/pay?error=1`);
   const reason = String(formData.get("reason") ?? "").trim() || null;
-  const sgd = b.ev.employee.salaryGrade;
+  const sgd = b.sg;
   const tbl = sgd && b.rule && b.baseStep != null ? suggestFromTable(sgd, b.baseStep, b.rule.stepChange, b.current) : null;
   const suggested = tbl?.appliedChange ?? b.rule?.stepChange ?? null;
   if (suggested != null && step !== suggested && !reason) redirect(`/evaluations/${evaluationId}/pay?error=2`);
@@ -87,12 +91,13 @@ export default async function PayPage({ params, searchParams }: { params: Promis
   if (!u.canSeeSensitive) return <p className="error">給与情報は人事・経営のみ見られます。</p>;
   const b = await loadBasis(id);
   if (!b) notFound();
-  const { ev, rule, current, baseStep } = b;
+  const { ev, rule, current, baseStep, sg, deduction, licenseWarning, nextGrade } = b;
   const h = ev.header as unknown as EvalHeader;
   const p = ev.payDecision;
-  const sg = ev.employee.salaryGrade;
   const yenPerStep = ev.employee.grade?.yenPerStep ?? null;
   const table = sg && rule && baseStep != null ? suggestFromTable(sg, baseStep, rule.stepChange, current) : null;
+  const toAnnual = !!table?.cappedTop && sg?.payUnit === "月" && nextGrade?.payUnit === "年" && !licenseWarning;
+  const emp = ev.employee;
   const sug = table ? { raise: table.raise, newSalary: table.newSalary } : rule && current != null ? suggestPay(current, rule.stepChange, yenPerStep) : null;
   const unit = sg?.payUnit ?? ev.employee.paySystem.payUnit;
   const action = decide.bind(null, id);
@@ -115,6 +120,7 @@ export default async function PayPage({ params, searchParams }: { params: Promis
           <dt>評価ランク</dt><dd>{ev.finalRank ?? ev.autoRank ?? "-"}</dd>
           <dt>号棒増減の提案</dt><dd>{rule ? formatStep(rule.stepChange) : "-"}(ランク表より)</dd>
           <dt>給料表</dt><dd>{sg ? `${sg.table.name} ${sg.label}(${sg.payUnit}額)` : "未設定"}</dd>
+          {deduction > 0 && <><dt>普通免許なし</dt><dd>各号の額から {formatYen(deduction)} 差し引いて計算しています</dd></>}
           <dt>期間末日の号数</dt><dd>{baseStep != null ? `${baseStep}号` : "-"}</dd>
           <dt>期間末日の給与</dt><dd>{formatYen(current)}({unit}額)</dd>
           {table ? (
@@ -132,7 +138,14 @@ export default async function PayPage({ params, searchParams }: { params: Promis
         </dl>
       </div>
 
-      {table?.cappedTop && <p className="note">20号を超えるため、20号で止めています。昇格(等級の変更)を検討してください。9等級以上は等級変更ごとに面談とレポートによる昇給試験があります。</p>}
+      {licenseWarning && (licenseWarning.includes("設定されています") || table?.cappedTop) && <p className="error">{licenseWarning}</p>}
+      {table?.cappedTop && <p className="note">20号を超えるため、20号で止めています。昇格(等級の変更)を検討してください。</p>}
+      {toAnnual && (
+        <p className="note">
+          次の等級({nextGrade!.label})は年俸です。年俸への移行は、上役の承認または国家資格(2級以上)で行います。
+          {emp.nationalQual2 ? " この人は国家資格(2級以上)があるため移行できます。" : emp.annualApprovedBy ? ` 承認済み(${emp.annualApprovedBy})。` : " まだ承認も国家資格の登録もありません。社員情報で承認者か国家資格を入れてから等級を変えてください。"}
+        </p>
+      )}
       {table?.cappedBottom && <p className="note">0号を下回るため、0号で止めています。降格を検討する場合は等級を変更してください。</p>}
       {table?.mismatch && <p className="note">期間末日の給与({formatYen(current)})が給料表の{table.fromStep}号の額({formatYen(table.tableOld)})と一致しません。昇降給額は実際の給与との差で計算しています。</p>}
       <form action={action} className="card">

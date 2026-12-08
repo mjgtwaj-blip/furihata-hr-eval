@@ -99,10 +99,21 @@ const sheetUrl = globalThis.sheetUrl;
   }
   await page.fill("input[name=latterFirst]", "3");
   await page.fill("textarea[name=firstReview]", "着実に成長している");
+  check((await page.locator("#behavior").innerText()).includes("新人判定シート(段階: 一人前)"), "評価シートに段階の行動チェックが出る");
+  await page.check("input[name=bc_1_good_0]");
+  await page.check("input[name=bc_2_bad_1]");
   // 範囲外の点数はエラー
   await Promise.all([page.waitForURL(/saved=1/), page.click("button:has-text('保存する')")]);
   await page.waitForLoadState("networkidle");
+  check((await page.locator("#behavior").innerText()).includes("良い行動 1 件 / 悪い行動 1 件"), "行動チェックを保存できる");
   check(await submit(page, "1次評価を提出する") === "ok", "1次評価を提出");
+  // 上司が担当の社員の段階を決める
+  await page.goto(BASE + "/levels");
+  const lv = await page.locator("main").innerText();
+  check(lv.includes("加藤 誠") && !lv.includes("山本 直樹"), "段階の設定画面に担当の社員だけが出る");
+  await page.selectOption("select[aria-label='加藤 誠の段階']", "SENIOR");
+  await Promise.all([page.waitForURL(/saved=/), page.click("button:has-text('保存する')")]);
+  check(await page.waitForSelector("text=1名を変更", { timeout: 10000 }).then(() => true, () => false), "段階を保存できる");
   const r = await page.goto(sheetUrl + "/pay");
   check((await page.content()).includes("人事・経営のみ"), "評価者(人事でない)は給与を見られない");
   await ctx.close();

@@ -136,7 +136,7 @@ async function main() {
   }
 
   // 社員(架空)。給与は給料表の等級・号数どおりのダミー
-  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table?: string; gl?: string; step?: number; salary?: number; noLicense?: boolean; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
+  type P = { code: string; name: string; birth: string; hire: string; rehire?: string; dept: string; job: string; table?: string; gl?: string; step?: number; salary?: number; noLicense?: boolean; level?: "NEWCOMER" | "REGULAR" | "SENIOR"; ps: keyof typeof ps; roles?: Role[]; deps?: [string, string][] };
   const people: P[] = [
     { code: "0001", name: "山田 太郎", birth: "1962-05-10", hire: "1988-04-01", dept: "本社", job: "経営", salary: 9000000, ps: "ANNUAL", roles: ["EMPLOYEE", "EXEC"] },
     { code: "0002", name: "佐藤 花子", birth: "1978-11-22", hire: "2005-04-01", dept: "総務部", job: "事務", table: "事務", gl: "18等級", step: 12, ps: "MONTHLY", roles: ["EMPLOYEE", "HR"], deps: [["長女", "2010-12-20"], ["長男", "2014-03-03"]] },
@@ -160,6 +160,10 @@ async function main() {
     if (!g) throw new Error(`給料表に ${p.table}/${p.gl} がありません`);
     return g;
   };
+  // 新人判定の段階(架空): 入社3年未満は新人、役職者(評価者)は親方・GM以上、それ以外は一人前
+  const bosses = ["0001", "0002", "0003", "0004", "0005"];
+  const levelFor = (p: P): "NEWCOMER" | "REGULAR" | "SENIOR" =>
+    bosses.includes(p.code) ? "SENIOR" : new Date(p.hire) >= new Date("2023-10-01") ? "NEWCOMER" : "REGULAR";
   const emp: Record<string, string> = {};
   for (const p of people) {
     const e = await prisma.employee.create({
@@ -176,6 +180,9 @@ async function main() {
         paySystemId: ps[p.ps].id,
         currentStep: p.step ?? null,
         noLicense: p.noLicense ?? false,
+        careerLevel: p.level ?? levelFor(p),
+        careerLevelSetBy: "初期データ",
+        careerLevelSetAt: new Date(),
         dependents: {
           create: (p.deps ?? []).map(([relation, birth]) => ({
             relation,

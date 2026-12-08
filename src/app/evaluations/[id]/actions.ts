@@ -1,4 +1,6 @@
 "use server";
+import { checklistFor, checksFromForm, countChecks } from "@/lib/behavior";
+import type { CareerLevel } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
@@ -31,6 +33,16 @@ export async function saveEvaluation(evaluationId: string, formData: FormData) {
   const set = ev.itemSet;
   const max = set.perItemMax;
   const changes: Record<string, unknown> = {};
+
+  if (ed.behavior && formData.get("bc_present") === "1") {
+    const h = ev.header as { careerLevelCode?: CareerLevel };
+    const items = checklistFor(h.careerLevelCode);
+    if (items.length) {
+      const checks = checksFromForm(items, formData);
+      await prisma.evaluation.update({ where: { id: evaluationId }, data: { behaviorChecks: checks } });
+      changes.behaviorChecks = countChecks(checks);
+    }
+  }
 
   for (const row of ev.items) {
     const data: Record<string, unknown> = {};

@@ -1,11 +1,14 @@
 import "./globals.css";
 import Link from "next/link";
 import { getUser } from "@/lib/session";
+import { prisma } from "@/lib/db";
 
 export const metadata = { title: "人事評価 | 降旗興業" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
+  const me = u?.employeeId ?? "-";
+  const isBoss = !!u && (u.isHR || (await prisma.employee.count({ where: { OR: [{ firstEvaluatorId: me }, { secondEvaluatorId: me }, { finalEvaluatorId: me }] } })) > 0);
   return (
     <html lang="ja">
       <head>
@@ -19,6 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               <Link href="/">ホーム</Link>
               {(u.isHR || u.isExec) && <Link href="/employees">従業員リスト</Link>}
               {(u.isHR || u.isExec) && <Link href="/periods">評価期間・進捗</Link>}
+              {isBoss && <Link href="/levels">新人判定の段階</Link>}
               {(u.isHR || u.isExec) && <Link href="/reports">グラフ</Link>}
               {(u.isHR || u.isExec) && <Link href="/settings/items">評価項目</Link>}
               {(u.isHR || u.isExec) && <Link href="/settings/salary-tables">給料表</Link>}

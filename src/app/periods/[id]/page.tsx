@@ -21,6 +21,7 @@ export default async function PeriodDetail({ params, searchParams }: { params: P
     },
   });
   if (!p) notFound();
+  const noLevel = await prisma.employee.count({ where: { retireDate: null, careerLevel: null, paySystem: { active: true } } });
   const people = await prisma.employee.findMany({ where: { retireDate: null }, orderBy: { code: "asc" }, select: { id: true, code: true, name: true } });
   const depts = [...new Set(p.evaluations.map((e) => e.employee.department.name))];
   const rows = sp.dept ? p.evaluations.filter((e) => e.employee.department.name === sp.dept) : p.evaluations;
@@ -38,6 +39,12 @@ export default async function PeriodDetail({ params, searchParams }: { params: P
       <p className="muted"><Link href="/periods">評価期間・進捗</Link></p>
       <h1>{fiscalYearLabel(p.fiscalYear)}{halfLabel(p.half)} {p.closed && <span className="badge">締め済み</span>}</h1>
       {sp.msg && <p className="ok">{sp.msg}</p>}
+      {noLevel > 0 && !p.closed && (
+        <p className="note">
+          新人判定の段階が決まっていない社員が{noLevel}名います。段階が未設定の社員の評価シートは作られません。
+          評価シートを作る前に、上司が<Link href="/levels">新人判定の段階</Link>で決めてください。
+        </p>
+      )}
       <p className="muted">評価期間 {toWareki(p.startDate)}〜{toWareki(p.endDate)} / 審査期間 {p.reviewStart ? `${toWareki(p.reviewStart)}〜${toWareki(p.reviewEnd)}` : "-"}</p>
 
       <div className="card">
